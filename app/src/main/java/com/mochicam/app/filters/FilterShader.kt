@@ -115,24 +115,28 @@ object FilterShader {
         }
     """.trimIndent()
 
+    // A little extra punch so the filters (and the strength slider) read clearly on a phone screen.
+    private const val FILTER_GAIN = 1.22f
+
     fun bind(shader: RuntimeShader, p: FilterParams, intensity: Float, width: Float, height: Float) {
+        val g = FILTER_GAIN
         shader.setFloatUniform("uResolution", width, height)
-        shader.setFloatUniform("uIntensity", intensity)
-        shader.setFloatUniform("uExposure", p.exposure)
-        shader.setFloatUniform("uContrast", p.contrast)
-        shader.setFloatUniform("uSaturation", p.saturation)
-        shader.setFloatUniform("uTemperature", p.temperature)
-        shader.setFloatUniform("uTint", p.tint)
-        shader.setFloatUniform("uFade", p.fade)
-        shader.setFloatUniform("uVignette", p.vignette)
-        shader.setFloatUniform("uGrain", p.grain)
-        shader.setFloatUniform("uSoft", p.soft)
-        shader.setFloatUniform("uGlow", p.glow)
-        shader.setFloatUniform("uMono", p.mono)
-        shader.setFloatUniform("uSepia", p.sepia)
-        shader.setFloatUniform("uShadowTint", p.shadowR, p.shadowG, p.shadowB)
-        shader.setFloatUniform("uHighlightTint", p.highlightR, p.highlightG, p.highlightB)
-        shader.setFloatUniform("uSplit", p.split)
+        shader.setFloatUniform("uIntensity", intensity.coerceIn(0f, 1f))
+        shader.setFloatUniform("uExposure", 1f + (p.exposure - 1f) * g)
+        shader.setFloatUniform("uContrast", 1f + (p.contrast - 1f) * g)
+        shader.setFloatUniform("uSaturation", 1f + (p.saturation - 1f) * g)
+        shader.setFloatUniform("uTemperature", p.temperature * g)
+        shader.setFloatUniform("uTint", p.tint * g)
+        shader.setFloatUniform("uFade", p.fade * g)
+        shader.setFloatUniform("uVignette", p.vignette * g)
+        shader.setFloatUniform("uGrain", p.grain * g)
+        shader.setFloatUniform("uSoft", p.soft * g)
+        shader.setFloatUniform("uGlow", p.glow * g)
+        shader.setFloatUniform("uMono", p.mono * g)
+        shader.setFloatUniform("uSepia", p.sepia * g)
+        shader.setFloatUniform("uShadowTint", p.shadowR * g, p.shadowG * g, p.shadowB * g)
+        shader.setFloatUniform("uHighlightTint", p.highlightR * g, p.highlightG * g, p.highlightB * g)
+        shader.setFloatUniform("uSplit", p.split * g)
     }
 
     fun newShader(preset: FilterPreset, intensity: Float, width: Float, height: Float): RuntimeShader {

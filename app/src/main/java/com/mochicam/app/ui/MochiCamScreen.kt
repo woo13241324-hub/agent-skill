@@ -66,11 +66,11 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asComposeRenderEffect
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.imageResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -80,13 +80,12 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.mochicam.app.R
 import com.mochicam.app.filters.FilterPreset
 import com.mochicam.app.filters.FilterShader
 import com.mochicam.app.filters.Filters
 import com.mochicam.app.util.PhotoSaver
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -174,25 +173,8 @@ fun MochiCamScreen() {
         }
     }
 
-    // Small raw frame used to show a live thumbnail for every filter chip.
-    var sampleBitmap by remember { mutableStateOf<ImageBitmap?>(null) }
-    LaunchedEffect(imageCapture, lensFacing) {
-        if (imageCapture == null) return@LaunchedEffect
-        sampleBitmap = null
-        while (isActive) {
-            delay(if (sampleBitmap == null) 700 else 15000)
-            val raw = try {
-                previewView.bitmap
-            } catch (t: Throwable) {
-                Log.w(TAG, "Preview bitmap snapshot failed", t)
-                null
-            }
-            if (raw != null) {
-                val thumb = withContext(Dispatchers.Default) { centerSquareThumb(raw, 192) }
-                if (thumb != null) sampleBitmap = thumb.asImageBitmap()
-            }
-        }
-    }
+    // Fixed mochi photo used to preview every filter in the chip list.
+    val mochiSample = imageResource(R.drawable.mochi_sample)
 
     val takePhoto: () -> Unit = {
         val capture = imageCapture
@@ -415,7 +397,7 @@ fun MochiCamScreen() {
                         itemsIndexed(Filters.presets) { index, preset ->
                             FilterChip(
                                 preset = preset,
-                                sample = sampleBitmap,
+                                sample = mochiSample,
                                 selected = index == selectedIndex,
                                 onClick = {
                                     selectedIndex = index
@@ -604,19 +586,11 @@ private class PreviewFilterController(
     private val view: PreviewView,
     private val onError: (String?) -> Unit,
 ) {
-    private var shader: RuntimeShader? = null
-    private var presetId: String? = null
-
     fun applyToPreview(preset: FilterPreset, intensity: Float, width: Int, height: Int) {
         try {
-            val current = if (shader == null || presetId != preset.id) {
-                RuntimeShader(FilterShader.AGSL).also {
-                    shader = it
-                    presetId = preset.id
-                }
-            } else {
-                shader!!
-            }
+            // A fresh RuntimeShader per update guarantees the new uniforms (strength etc.)
+            // are picked up by the RenderEffect on every slider move.
+            val current = RuntimeShader(FilterShader.AGSL)
             FilterShader.bind(current, preset.params, intensity, width.toFloat(), height.toFloat())
             view.setRenderEffect(
                 RenderEffect.createRuntimeShaderEffect(current, FilterShader.SOURCE_UNIFORM)
@@ -643,33 +617,6 @@ private suspend fun awaitCameraProvider(context: Context): ProcessCameraProvider
             ContextCompat.getMainExecutor(context),
         )
     }
-
-private fun centerSquareThumb(source: Bitmap, target: Int): Bitmap? {
-    return try {
-        var current = source
-        val side = minOf(current.width, current.height)
-        if (current.width != side || current.height != side) {
-            val cropped = Bitmap.createBitmap(
-                current,
-                (current.width - side) / 2,
-                (current.height - side) / 2,
-                side,
-                side,
-            )
-            if (cropped !== current) {
-                current.recycle()
-                current = cropped
-            }
-        }
-        val scaled = Bitmap.createScaledBitmap(current, target, target, true)
-        if (scaled !== current) current.recycle()
-        scaled
-    } catch (t: Throwable) {
-        Log.w(TAG, "Thumbnail crop failed", t)
-        runCatching { source.recycle() }
-        null
-    }
-}
 
 private fun processAndSave(
     context: Context,
