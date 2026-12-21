@@ -48,28 +48,28 @@ object Filters {
         FilterPreset("original", "오리지널", FilterCategory.NATURAL),
         FilterPreset(
             "pure", "퓨어", FilterCategory.NATURAL, hot = true,
-            FilterParams(
+            params = FilterParams(
                 exposure = 1.08f, contrast = 1.02f, saturation = 0.98f,
                 temperature = -0.10f, tint = 0.01f, soft = 0.08f, glow = 0.12f,
             ),
         ),
         FilterPreset(
             "bell", "벨", FilterCategory.BEAUTY, hot = true,
-            FilterParams(
+            params = FilterParams(
                 exposure = 1.08f, contrast = 0.97f, saturation = 0.92f,
                 temperature = -0.04f, tint = 0.05f, fade = 0.06f, soft = 0.22f, glow = 0.20f,
             ),
         ),
         FilterPreset(
             "glow00s", "00s 글로우", FilterCategory.BEAUTY, hot = true,
-            FilterParams(
+            params = FilterParams(
                 exposure = 1.08f, contrast = 0.92f, saturation = 0.95f,
                 temperature = 0.05f, fade = 0.15f, vignette = 0.10f, soft = 0.50f, glow = 0.60f,
             ),
         ),
         FilterPreset(
             "dewy", "물광", FilterCategory.BEAUTY, hot = true,
-            FilterParams(
+            params = FilterParams(
                 exposure = 1.10f, contrast = 0.96f, saturation = 1.04f,
                 temperature = 0.05f, soft = 0.25f, glow = 0.45f,
                 highlightR = 0.03f, highlightG = 0.02f, highlightB = 0.01f, split = 0.40f,
@@ -77,7 +77,7 @@ object Filters {
         ),
         FilterPreset(
             "collagen", "콜라겐", FilterCategory.BEAUTY, hot = true,
-            FilterParams(
+            params = FilterParams(
                 exposure = 1.10f, contrast = 0.98f, saturation = 1.02f,
                 temperature = 0.06f, tint = 0.02f, soft = 0.35f, glow = 0.50f,
                 highlightR = 0.04f, highlightG = 0.02f, highlightB = 0.02f, split = 0.55f,
@@ -85,28 +85,28 @@ object Filters {
         ),
         FilterPreset(
             "natural_glow", "내추럴 글로우", FilterCategory.NATURAL, hot = true,
-            FilterParams(
+            params = FilterParams(
                 exposure = 1.05f, contrast = 0.97f, saturation = 1.03f,
                 temperature = 0.05f, fade = 0.05f, soft = 0.12f, glow = 0.18f,
             ),
         ),
         FilterPreset(
             "daily", "데일리", FilterCategory.NATURAL, hot = true,
-            FilterParams(
+            params = FilterParams(
                 exposure = 1.04f, contrast = 0.99f, saturation = 1.02f,
                 temperature = 0.03f, soft = 0.06f, glow = 0.08f,
             ),
         ),
         FilterPreset(
             "radiant", "화사", FilterCategory.NATURAL,
-            FilterParams(
+            params = FilterParams(
                 exposure = 1.12f, contrast = 1.00f, saturation = 1.05f,
                 temperature = 0.04f, fade = 0.04f, soft = 0.10f, glow = 0.18f,
             ),
         ),
         FilterPreset(
             "lively", "생기", FilterCategory.NATURAL,
-            FilterParams(
+            params = FilterParams(
                 exposure = 1.07f, contrast = 1.03f, saturation = 1.12f,
                 temperature = 0.10f, tint = 0.04f, glow = 0.12f,
                 highlightR = 0.04f, highlightG = 0.02f, highlightB = 0.01f, split = 0.50f,
@@ -114,14 +114,14 @@ object Filters {
         ),
         FilterPreset(
             "clean_white", "클린 화이트", FilterCategory.NATURAL, hot = true,
-            FilterParams(
+            params = FilterParams(
                 exposure = 1.10f, contrast = 1.02f, saturation = 1.02f,
                 temperature = -0.05f, soft = 0.12f, glow = 0.15f,
             ),
         ),
         FilterPreset(
             "summer_fresh", "여름 청량", FilterCategory.NATURAL, hot = true,
-            FilterParams(
+            params = FilterParams(
                 exposure = 1.09f, contrast = 1.04f, saturation = 1.18f,
                 temperature = -0.15f, glow = 0.10f,
                 shadowR = -0.01f, shadowG = 0.02f, shadowB = 0.04f, split = 0.50f,
@@ -129,14 +129,14 @@ object Filters {
         ),
         FilterPreset(
             "film400", "필름 400", FilterCategory.FILM, hot = true,
-            FilterParams(
+            params = FilterParams(
                 exposure = 1.04f, contrast = 1.08f, saturation = 0.90f,
                 temperature = 0.08f, fade = 0.12f, grain = 0.35f, vignette = 0.15f,
             ),
         ),
         FilterPreset(
             "jp_film", "일본 필름", FilterCategory.FILM, hot = true,
-            FilterParams(
+            params = FilterParams(
                 exposure = 1.06f, contrast = 0.94f, saturation = 0.88f,
                 temperature = 0.10f, tint = 0.03f, fade = 0.18f, glow = 0.10f,
                 shadowR = 0.02f, shadowG = 0.03f, shadowB = 0.01f,
@@ -145,7 +145,7 @@ object Filters {
         ),
         FilterPreset(
             "vintage", "빈티지", FilterCategory.FILM, hot = true,
-            FilterParams(
+            params = FilterParams(
                 exposure = 1.02f, contrast = 0.90f, saturation = 0.75f,
                 temperature = 0.18f, fade = 0.28f, grain = 0.25f, vignette = 0.35f,
                 shadowR = 0.04f, shadowG = 0.02f, shadowB = -0.02f,
@@ -154,7 +154,7 @@ object Filters {
         ),
         FilterPreset(
             "polaroid", "폴라로이드", FilterCategory.FILM,
-            FilterParams(
+            params = FilterParams(
                 exposure = 1.10f, contrast = 0.90f, saturation = 0.90f,
                 temperature = 0.12f, fade = 0.30f, glow = 0.25f,
                 vignette = 0.15f, grain = 0.12f,
@@ -162,14 +162,14 @@ object Filters {
         ),
         FilterPreset(
             "faded_film", "페이드 필름", FilterCategory.FILM,
-            FilterParams(
+            params = FilterParams(
                 contrast = 0.88f, saturation = 0.82f, temperature = 0.05f,
                 fade = 0.40f, grain = 0.15f, vignette = 0.10f,
             ),
         ),
         FilterPreset(
             "retro70s", "레트로 70s", FilterCategory.FILM,
-            FilterParams(
+            params = FilterParams(
                 exposure = 1.03f, contrast = 1.08f, saturation = 1.10f,
                 temperature = 0.30f, tint = 0.05f, fade = 0.20f,
                 grain = 0.30f, vignette = 0.35f,
@@ -178,21 +178,21 @@ object Filters {
         ),
         FilterPreset(
             "mono", "클래식 흑백", FilterCategory.FILM,
-            FilterParams(
+            params = FilterParams(
                 exposure = 1.02f, contrast = 1.12f, mono = 1f,
                 grain = 0.18f, vignette = 0.18f,
             ),
         ),
         FilterPreset(
             "sepia", "세피아", FilterCategory.FILM,
-            FilterParams(
+            params = FilterParams(
                 contrast = 1.04f, saturation = 0.90f, temperature = 0.12f,
                 fade = 0.14f, grain = 0.20f, vignette = 0.25f, sepia = 0.90f,
             ),
         ),
         FilterPreset(
             "mood", "무드", FilterCategory.MOOD, hot = true,
-            FilterParams(
+            params = FilterParams(
                 exposure = 0.98f, contrast = 0.94f, saturation = 0.80f,
                 temperature = 0.02f, fade = 0.22f, grain = 0.18f, vignette = 0.25f,
                 shadowR = 0.01f, shadowG = 0.02f, shadowB = 0.03f, split = 0.50f,
@@ -200,7 +200,7 @@ object Filters {
         ),
         FilterPreset(
             "golden_hour", "골든아워", FilterCategory.MOOD, hot = true,
-            FilterParams(
+            params = FilterParams(
                 exposure = 1.05f, contrast = 1.06f, saturation = 1.15f,
                 temperature = 0.50f, fade = 0.08f, vignette = 0.20f, glow = 0.25f,
                 shadowR = -0.02f, shadowG = -0.01f, shadowB = 0.03f,
@@ -209,7 +209,7 @@ object Filters {
         ),
         FilterPreset(
             "sunset", "선셋", FilterCategory.MOOD, hot = true,
-            FilterParams(
+            params = FilterParams(
                 exposure = 1.05f, contrast = 1.06f, saturation = 1.12f,
                 temperature = 0.35f, tint = 0.06f, vignette = 0.20f,
                 soft = 0.15f, glow = 0.25f,
@@ -219,7 +219,7 @@ object Filters {
         ),
         FilterPreset(
             "warm_sun", "따뜻한 햇살", FilterCategory.MOOD,
-            FilterParams(
+            params = FilterParams(
                 exposure = 1.08f, contrast = 1.03f, saturation = 1.05f,
                 temperature = 0.35f, glow = 0.15f,
                 highlightR = 0.04f, highlightG = 0.02f, highlightB = -0.02f, split = 0.60f,
@@ -227,7 +227,7 @@ object Filters {
         ),
         FilterPreset(
             "cafe_latte", "카페 라떼", FilterCategory.MOOD,
-            FilterParams(
+            params = FilterParams(
                 exposure = 1.03f, contrast = 0.98f, saturation = 0.85f,
                 temperature = 0.22f, fade = 0.12f, glow = 0.12f,
                 highlightR = 0.03f, highlightG = 0.02f, highlightB = 0.00f, split = 0.50f,
@@ -235,7 +235,7 @@ object Filters {
         ),
         FilterPreset(
             "rose", "로즈", FilterCategory.MOOD,
-            FilterParams(
+            params = FilterParams(
                 exposure = 1.05f, saturation = 1.05f, temperature = 0.15f,
                 tint = 0.12f, glow = 0.15f,
                 highlightR = 0.05f, highlightG = 0.01f, highlightB = 0.03f, split = 0.60f,
@@ -243,21 +243,21 @@ object Filters {
         ),
         FilterPreset(
             "dream_glow", "드림 글로우", FilterCategory.BEAUTY, hot = true,
-            FilterParams(
+            params = FilterParams(
                 exposure = 1.10f, contrast = 0.94f, saturation = 0.96f,
                 temperature = 0.08f, fade = 0.10f, soft = 0.45f, glow = 0.55f,
             ),
         ),
         FilterPreset(
             "soft_beauty", "소프트 뷰티", FilterCategory.BEAUTY, hot = true,
-            FilterParams(
+            params = FilterParams(
                 exposure = 1.06f, contrast = 0.95f, saturation = 0.98f,
                 temperature = 0.06f, tint = 0.02f, soft = 0.60f, glow = 0.25f,
             ),
         ),
         FilterPreset(
             "beauty_glow", "뷰티 글로우", FilterCategory.BEAUTY, hot = true,
-            FilterParams(
+            params = FilterParams(
                 exposure = 1.12f, contrast = 0.96f, saturation = 1.03f,
                 temperature = 0.08f, soft = 0.40f, glow = 0.40f,
                 highlightR = 0.04f, highlightG = 0.02f, highlightB = 0.02f, split = 0.50f,
@@ -265,7 +265,7 @@ object Filters {
         ),
         FilterPreset(
             "mochi_pink", "모찌 핑크", FilterCategory.BEAUTY, hot = true,
-            FilterParams(
+            params = FilterParams(
                 exposure = 1.08f, contrast = 0.98f, saturation = 1.06f,
                 temperature = 0.12f, tint = 0.10f, fade = 0.08f,
                 soft = 0.20f, glow = 0.25f,
@@ -274,7 +274,7 @@ object Filters {
         ),
         FilterPreset(
             "mochi_milk", "모찌 밀크", FilterCategory.BEAUTY,
-            FilterParams(
+            params = FilterParams(
                 exposure = 1.14f, contrast = 0.90f, saturation = 0.82f,
                 temperature = 0.05f, tint = 0.02f, fade = 0.22f,
                 soft = 0.15f, glow = 0.20f,
@@ -282,7 +282,7 @@ object Filters {
         ),
         FilterPreset(
             "mochi_peach", "모찌 피치", FilterCategory.BEAUTY,
-            FilterParams(
+            params = FilterParams(
                 exposure = 1.10f, contrast = 0.96f, saturation = 1.02f,
                 temperature = 0.20f, tint = 0.08f, fade = 0.10f,
                 soft = 0.20f, glow = 0.22f,
@@ -291,7 +291,7 @@ object Filters {
         ),
         FilterPreset(
             "milk", "우유", FilterCategory.BEAUTY,
-            FilterParams(
+            params = FilterParams(
                 exposure = 1.14f, contrast = 0.90f, saturation = 0.82f,
                 temperature = 0.02f, fade = 0.25f, soft = 0.25f, glow = 0.25f,
                 highlightR = 0.03f, highlightG = 0.025f, highlightB = 0.02f, split = 0.50f,
@@ -299,7 +299,7 @@ object Filters {
         ),
         FilterPreset(
             "syrup", "시럽", FilterCategory.BEAUTY, hot = true,
-            FilterParams(
+            params = FilterParams(
                 exposure = 1.08f, contrast = 1.02f, saturation = 1.12f,
                 temperature = 0.16f, tint = 0.05f, soft = 0.20f, glow = 0.35f,
                 highlightR = 0.05f, highlightG = 0.02f, highlightB = 0.00f, split = 0.50f,
@@ -307,7 +307,7 @@ object Filters {
         ),
         FilterPreset(
             "kpop", "K-POP", FilterCategory.BEAUTY, hot = true,
-            FilterParams(
+            params = FilterParams(
                 exposure = 1.10f, contrast = 1.06f, saturation = 1.14f,
                 temperature = 0.08f, tint = 0.07f, soft = 0.15f, glow = 0.22f,
                 highlightR = 0.05f, highlightG = 0.01f, highlightB = 0.03f, split = 0.55f,
@@ -315,7 +315,7 @@ object Filters {
         ),
         FilterPreset(
             "lavender", "라벤더", FilterCategory.MOOD,
-            FilterParams(
+            params = FilterParams(
                 exposure = 1.04f, contrast = 0.98f, saturation = 0.95f,
                 temperature = -0.12f, tint = 0.08f, fade = 0.10f,
                 shadowR = 0.02f, shadowG = 0.00f, shadowB = 0.05f,
@@ -324,7 +324,7 @@ object Filters {
         ),
         FilterPreset(
             "forest", "포레스트", FilterCategory.MOOD,
-            FilterParams(
+            params = FilterParams(
                 contrast = 1.06f, saturation = 0.95f, temperature = -0.05f, vignette = 0.20f,
                 shadowR = -0.02f, shadowG = 0.04f, shadowB = 0.00f,
                 highlightR = 0.02f, highlightG = 0.03f, highlightB = -0.01f, split = 0.65f,
@@ -332,14 +332,14 @@ object Filters {
         ),
         FilterPreset(
             "pastel", "파스텔", FilterCategory.MOOD,
-            FilterParams(
+            params = FilterParams(
                 exposure = 1.12f, contrast = 0.86f, saturation = 0.90f,
                 temperature = 0.08f, fade = 0.28f, glow = 0.20f,
             ),
         ),
         FilterPreset(
             "cool_blue", "쿨 블루", FilterCategory.MOOD,
-            FilterParams(
+            params = FilterParams(
                 exposure = 1.03f, contrast = 1.05f, saturation = 0.95f,
                 temperature = -0.35f,
                 shadowR = -0.02f, shadowG = 0.00f, shadowB = 0.05f, split = 0.60f,
@@ -347,7 +347,7 @@ object Filters {
         ),
         FilterPreset(
             "winter", "겨울 감성", FilterCategory.MOOD,
-            FilterParams(
+            params = FilterParams(
                 exposure = 1.04f, contrast = 0.98f, saturation = 0.85f,
                 temperature = -0.30f, fade = 0.14f, glow = 0.08f,
                 shadowR = -0.02f, shadowG = 0.01f, shadowB = 0.05f, split = 0.60f,
@@ -355,7 +355,7 @@ object Filters {
         ),
         FilterPreset(
             "citrus", "시트러스", FilterCategory.MOOD,
-            FilterParams(
+            params = FilterParams(
                 exposure = 1.08f, contrast = 1.04f, saturation = 1.15f,
                 temperature = 0.15f, tint = -0.02f, glow = 0.12f,
                 highlightR = 0.05f, highlightG = 0.03f, highlightB = -0.03f, split = 0.60f,
@@ -363,7 +363,7 @@ object Filters {
         ),
         FilterPreset(
             "citypop", "시티팝", FilterCategory.MOOD, hot = true,
-            FilterParams(
+            params = FilterParams(
                 exposure = 1.02f, contrast = 1.05f, saturation = 1.08f,
                 temperature = -0.05f, tint = 0.06f, fade = 0.08f,
                 grain = 0.15f, glow = 0.15f,
@@ -373,7 +373,7 @@ object Filters {
         ),
         FilterPreset(
             "cinematic_teal", "시네마틱 틸", FilterCategory.CINEMA, hot = true,
-            FilterParams(
+            params = FilterParams(
                 contrast = 1.14f, saturation = 0.95f, temperature = -0.10f,
                 fade = 0.08f, vignette = 0.20f,
                 shadowR = -0.05f, shadowG = 0.02f, shadowB = 0.06f,
@@ -382,7 +382,7 @@ object Filters {
         ),
         FilterPreset(
             "cinematic_orange", "시네마틱 오렌지", FilterCategory.CINEMA,
-            FilterParams(
+            params = FilterParams(
                 exposure = 1.02f, contrast = 1.12f, saturation = 1.10f,
                 temperature = 0.25f, vignette = 0.18f,
                 shadowR = -0.02f, shadowG = -0.01f, shadowB = 0.05f,
@@ -391,7 +391,7 @@ object Filters {
         ),
         FilterPreset(
             "cinema_blue", "시네마 블루", FilterCategory.CINEMA,
-            FilterParams(
+            params = FilterParams(
                 contrast = 1.12f, saturation = 0.95f, temperature = -0.20f,
                 fade = 0.06f, vignette = 0.15f,
                 shadowR = -0.04f, shadowG = 0.01f, shadowB = 0.06f,
@@ -400,14 +400,14 @@ object Filters {
         ),
         FilterPreset(
             "noir", "느와르", FilterCategory.CINEMA,
-            FilterParams(
+            params = FilterParams(
                 exposure = 0.96f, contrast = 1.28f, mono = 1f,
                 grain = 0.35f, vignette = 0.45f,
             ),
         ),
         FilterPreset(
             "midnight", "미드나잇", FilterCategory.CINEMA,
-            FilterParams(
+            params = FilterParams(
                 exposure = 0.92f, contrast = 1.12f, saturation = 0.90f,
                 temperature = -0.30f, fade = 0.12f, vignette = 0.35f, grain = 0.20f,
                 shadowR = -0.03f, shadowG = 0.00f, shadowB = 0.06f, split = 0.60f,
@@ -415,7 +415,7 @@ object Filters {
         ),
         FilterPreset(
             "neon_night", "네온 나이트", FilterCategory.CINEMA,
-            FilterParams(
+            params = FilterParams(
                 contrast = 1.22f, saturation = 1.25f, temperature = -0.20f,
                 vignette = 0.30f, grain = 0.25f,
                 shadowR = -0.05f, shadowG = 0.00f, shadowB = 0.08f,
@@ -424,7 +424,7 @@ object Filters {
         ),
         FilterPreset(
             "y2k", "Y2K", FilterCategory.CINEMA, hot = true,
-            FilterParams(
+            params = FilterParams(
                 exposure = 1.03f, contrast = 1.10f, saturation = 1.10f,
                 temperature = -0.12f, fade = 0.05f, grain = 0.12f, glow = 0.28f,
                 shadowR = -0.03f, shadowG = 0.01f, shadowB = 0.05f,
