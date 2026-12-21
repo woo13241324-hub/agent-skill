@@ -39,6 +39,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -119,6 +120,42 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 private const val TAG = "MochiCam"
+
+private fun findUltraWideBackId(context: Context): String? {
+    return try {
+        val cm = context.getSystemService(Context.CAMERA_SERVICE) as android.hardware.camera2.CameraManager
+        val backIds = cm.cameraIdList.filter { id ->
+            cm.getCameraCharacteristics(id)
+                .get(android.hardware.camera2.CameraCharacteristics.LENS_FACING) ==
+                android.hardware.camera2.CameraCharacteristics.LENS_FACING_BACK
+        }
+        val focalOf = backIds.associateWith { id ->
+            cm.getCameraCharacteristics(id)
+                .get(android.hardware.camera2.CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS)
+                ?.minOrNull() ?: Float.MAX_VALUE
+        }
+        val mainFocal = focalOf.values.maxOrNull() ?: return null
+        focalOf.entries
+            .minByOrNull { it.value }
+            ?.takeIf { it.value < mainFocal * 0.6f }
+            ?.key
+    } catch (t: Throwable) {
+        Log.w(TAG, "ultra-wide detection failed", t)
+        null
+    }
+}
+
+private data class CropRemap(val ox: Float, val oy: Float, val sx: Float, val sy: Float)
+
+private fun computeStreamRemap(streamAspect: Float?, targetRatio: Float?): CropRemap? {
+    val sa = streamAspect ?: 0.75f
+    val r = targetRatio ?: return null
+    return if (sa > r) {
+        CropRemap(ox = (1f - r / sa) / 2f, oy = 0f, sx = r / sa, sy = 1f)
+    } else {
+        CropRemap(ox = 0f, oy = (1f - sa / r) / 2f, sx = 1f, sy = sa / r)
+    }
+}
 
 private data class CategoryTab(
     val label: String,
@@ -202,6 +239,11 @@ fun MochiCamScreen() {
     }
     val analysisExecutor = remember { Executors.newSingleThreadExecutor() }
     var faceGeometry by remember { mutableStateOf<FaceGeometry?>(null) }
+    var streamAspect by remember { mutableStateOf<Float?>(null) }
+    val ultraWideId = remember { findUltraWideBackId(context) }
+    val hasUltraWide = ultraWideId != null
+    var wideLens by rememberSaveable { mutableStateOf(false) }
+    var highQuality by rememberSaveable { mutableStateOf(prefs.highQuality) }
 
     var selectedIndex by rememberSaveable { mutableIntStateOf(Filters.presets.indexOfFirst { it.id == "pure" }.coerceAtLeast(0)) }
     var selectedCategory by rememberSaveable { mutableIntStateOf(1) } // 인기 탭
@@ -231,7 +273,15 @@ fun MochiCamScreen() {
     }
     val visiblePresets = remember(selectedCategory) { presetsForTab(selectedCategory) }
 
-    LaunchedEffect(adjustedParams, intensity, previewSize, beauty, faceGeometry) {
+    val targetAspect = PhotoAspect.fromName(aspectName).ratio
+    val previewRemap = remember(streamAspect, aspectName) { computeStreamRemap(streamAspect, targetAspect) }
+    val previewGeometry = remember(faceGeometry, previewRemap) {
+        val g = faceGeometry ?: return@remember null
+        val r = previewRemap ?: return@remember g
+        g.remap(r.ox, r.oy, r.sx, r.sy)
+    }
+
+    LaunchedEffect(adjustedParams, intensity, previewSize, beauty, previewGeometry) {
         if (previewSize.width > 0 && previewSize.height > 0) {
             previewController.applyToPreview(
                 adjustedParams,
@@ -239,7 +289,7 @@ fun MochiCamScreen() {
                 previewSize.width,
                 previewSize.height,
                 beauty,
-                faceGeometry,
+                previewGeometry,
             )
         }
     }
@@ -252,7 +302,7 @@ fun MochiCamScreen() {
     var cameraError by remember { mutableStateOf<String?>(null) }
     var zoomLevel by remember { mutableFloatStateOf(1f) }
 
-    LaunchedEffect(hasPermission, lensFacing, lifecycleOwner) {
+    LaunchedEffect(hasPermission, lensFacing, lifecycleOwner, highQuality, wideLens) {
         if (!hasPermission) return@LaunchedEffect
         try {
             cameraError = null
@@ -264,7 +314,10 @@ fun MochiCamScreen() {
                 it.setSurfaceProvider(previewView.surfaceProvider)
             }
             val capture = ImageCapture.Builder()
-                .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
+                .setCaptureMode(
+                    if (highQuality) ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY
+                    else ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY
+                )
                 .build()
             val analysis = ImageAnalysis.Builder()
                 .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
@@ -275,12 +328,21 @@ fun MochiCamScreen() {
                             image = image,
                             detector = faceDetector,
                             onResult = { faceGeometry = it },
+                            onStreamAspect = { streamAspect = it },
                         )
                     }
                 }
-            val selector = CameraSelector.Builder().requireLensFacing(lensFacing).build()
-            val bound = provider.bindToLifecycle(lifecycleOwner, selector, preview, capture, analysis)
+            val selector = if (wideLens && lensFacing == CameraSelector.LENS_FACING_BACK && ultraWideId != null) {
+                CameraSelector.Builder().addCameraFilter { infos ->
+                    infos.filter { info ->
+                        androidx.camera.camera2.interop.Camera2CameraInfo.from(info).cameraId == ultraWideId
+                    }
+                }.build()
+            } else {
+                CameraSelector.Builder().requireLensFacing(lensFacing).build()
+            }
             analysis.targetRotation = previewView.display?.rotation ?: Surface.ROTATION_0
+            val bound = provider.bindToLifecycle(lifecycleOwner, selector, preview, capture, analysis)
             imageCapture = capture
             camera = bound
             torchOn = false
@@ -306,6 +368,7 @@ fun MochiCamScreen() {
                 val mirror = mirrorSelfie
                 val mark = watermarkOn
                 val aspect = PhotoAspect.fromName(aspectName)
+                val hq = highQuality
                 capture.takePicture(
                     ContextCompat.getMainExecutor(context),
                     object : ImageCapture.OnImageCapturedCallback() {
@@ -340,6 +403,7 @@ fun MochiCamScreen() {
                                             mirrorSelfie = mirror,
                                             watermark = mark,
                                             aspect = aspect,
+                                            highQuality = hq,
                                         )
                                     }
                                     Toast.makeText(context, "모찌캠에 저장했어요", Toast.LENGTH_SHORT).show()
@@ -404,10 +468,14 @@ fun MochiCamScreen() {
 
     Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
         if (hasPermission) {
+            val previewModifier = if (targetAspect != null) {
+                Modifier.align(Alignment.Center).aspectRatio(targetAspect)
+            } else {
+                Modifier.fillMaxSize()
+            }
             AndroidView(
                 factory = { previewView },
-                modifier = Modifier
-                    .fillMaxSize()
+                modifier = previewModifier
                     .onSizeChanged { previewSize = it }
                     .pointerInput(Unit) {
                         detectTransformGestures { _, _, zoom, _ ->
@@ -426,7 +494,13 @@ fun MochiCamScreen() {
                     },
             )
             if (gridOn) {
-                Canvas(modifier = Modifier.fillMaxSize()) {
+                Canvas(
+                    modifier = if (targetAspect != null) {
+                        Modifier.align(Alignment.Center).aspectRatio(targetAspect)
+                    } else {
+                        Modifier.fillMaxSize()
+                    },
+                ) {
                     val lineColor = Color.White.copy(alpha = 0.32f)
                     val stroke = 1.dp.toPx()
                     for (i in 1..2) {
@@ -437,7 +511,32 @@ fun MochiCamScreen() {
                     }
                 }
             }
-            if (zoomLevel > 1.02f) {
+            if (hasUltraWide && lensFacing == CameraSelector.LENS_FACING_BACK) {
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .padding(top = 66.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    ZoomChip(label = "0.5x", active = wideLens) { wideLens = true }
+                    ZoomChip(label = "1x", active = !wideLens) { wideLens = false }
+                    if (zoomLevel > 1.02f) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(Color.Black.copy(alpha = 0.45f))
+                                .padding(horizontal = 10.dp, vertical = 4.dp),
+                        ) {
+                            Text(
+                                text = "x" + "%.1f".format(zoomLevel * (if (wideLens) 0.5f else 1f)),
+                                color = Color.White,
+                                fontSize = 11.sp,
+                            )
+                        }
+                    }
+                }
+            } else if (zoomLevel > 1.02f) {
                 Box(
                     modifier = Modifier
                         .align(Alignment.TopCenter)
@@ -705,10 +804,12 @@ fun MochiCamScreen() {
                 gridOn = gridOn,
                 mirrorSelfie = mirrorSelfie,
                 watermarkOn = watermarkOn,
+                highQuality = highQuality,
                 aspect = PhotoAspect.fromName(aspectName),
                 onGrid = { gridOn = it; prefs.grid = it },
                 onMirror = { mirrorSelfie = it; prefs.mirrorSelfie = it },
                 onWatermark = { watermarkOn = it; prefs.watermark = it },
+                onHighQuality = { highQuality = it; prefs.highQuality = it },
                 onAspect = { aspectName = it.name; prefs.aspect = it.name },
                 onClose = { showSettings = false },
             )
@@ -720,8 +821,15 @@ private fun analyzeFace(
     image: ImageProxy,
     detector: com.google.mlkit.vision.face.FaceDetector,
     onResult: (FaceGeometry?) -> Unit,
+    onStreamAspect: (Float) -> Unit,
 ) {
     val mediaImage = image.image
+    val swap = image.imageInfo.rotationDegrees == 90 || image.imageInfo.rotationDegrees == 270
+    val uprightW = if (swap) image.height else image.width
+    val uprightH = if (swap) image.width else image.height
+    if (uprightW > 0 && uprightH > 0) {
+        onStreamAspect(uprightW.toFloat() / uprightH.toFloat())
+    }
     if (mediaImage == null) {
         image.close()
         return
@@ -817,10 +925,12 @@ private fun SettingsSheet(
     gridOn: Boolean,
     mirrorSelfie: Boolean,
     watermarkOn: Boolean,
+    highQuality: Boolean,
     aspect: PhotoAspect,
     onGrid: (Boolean) -> Unit,
     onMirror: (Boolean) -> Unit,
     onWatermark: (Boolean) -> Unit,
+    onHighQuality: (Boolean) -> Unit,
     onAspect: (PhotoAspect) -> Unit,
     onClose: () -> Unit,
 ) {
@@ -890,6 +1000,7 @@ private fun SettingsSheet(
             }
 
             Spacer(modifier = Modifier.height(10.dp))
+            ToggleRow("고화질 저장 (최대 4K)", highQuality, onHighQuality)
             ToggleRow("격자 (3×3)", gridOn, onGrid)
             ToggleRow("셀피 좌우 반전 저장", mirrorSelfie, onMirror)
             ToggleRow("워터마크 (MochiCam)", watermarkOn, onWatermark)
@@ -1062,6 +1173,28 @@ private fun FilterChip(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.Center,
+        )
+    }
+}
+
+@Composable
+private fun ZoomChip(
+    label: String,
+    active: Boolean,
+    onClick: () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(50))
+            .background(if (active) MochiPink else Color.Black.copy(alpha = 0.45f))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 5.dp),
+    ) {
+        Text(
+            text = label,
+            color = Color.White,
+            fontSize = 12.sp,
+            fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
         )
     }
 }
@@ -1273,6 +1406,9 @@ private class SettingsPrefs(context: Context) {
     var aspect: String
         get() = p.getString("aspect", PhotoAspect.ORIGINAL.name) ?: PhotoAspect.ORIGINAL.name
         set(value) = p.edit().putString("aspect", value).apply()
+    var highQuality: Boolean
+        get() = p.getBoolean("high_quality", true)
+        set(value) = p.edit().putBoolean("high_quality", value).apply()
 
     fun loadBeauty(): BeautyState = BeautyState(
         soft = p.getFloat("b_soft", 0f),
@@ -1337,6 +1473,7 @@ private fun processAndSave(
     mirrorSelfie: Boolean,
     watermark: Boolean,
     aspect: PhotoAspect,
+    highQuality: Boolean,
 ): Boolean {
     var bitmap = BitmapFactory.decodeByteArray(jpegBytes, 0, jpegBytes.size)
         ?: throw IllegalStateException("사진을 디코딩하지 못했어요")
@@ -1376,7 +1513,7 @@ private fun processAndSave(
         }
     }
 
-    val maxDim = 2560
+    val maxDim = if (highQuality) 4096 else 2560
     val longest = maxOf(bitmap.width, bitmap.height)
     if (longest > maxDim) {
         val scale = maxDim.toFloat() / longest
@@ -1399,7 +1536,7 @@ private fun processAndSave(
             output = marked
         }
     }
-    val saved = PhotoSaver.saveToGallery(context, output)
+    val saved = PhotoSaver.saveToGallery(context, output, if (highQuality) 96 else 92)
     if (output !== bitmap) output.recycle()
     bitmap.recycle()
     return saved
