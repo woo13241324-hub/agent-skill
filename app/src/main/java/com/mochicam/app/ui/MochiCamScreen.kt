@@ -178,10 +178,11 @@ fun MochiCamScreen() {
         PreviewFilterController(previewView) { message -> filterError = message }
     }
 
-    val mochiSample: ImageBitmap = ImageBitmap.imageResource(R.drawable.mochi_sample)
+    val mochiSample: ImageBitmap = ImageBitmap.imageResource(R.drawable.filter_sample)
 
-    var selectedIndex by rememberSaveable { mutableIntStateOf(0) }
-    var selectedCategory by rememberSaveable { mutableIntStateOf(0) }
+    val defaultHot = Filters.presets.indexOfFirst { it.id == "pure" }.coerceAtLeast(0)
+    var selectedIndex by rememberSaveable { mutableIntStateOf(defaultHot) }
+    var selectedCategory by rememberSaveable { mutableIntStateOf(1) } // 인기 탭
     var intensity by rememberSaveable { mutableFloatStateOf(1f) }
     var previewSize by remember { mutableStateOf(IntSize.Zero) }
     val selectedPreset = Filters.presets[selectedIndex]
@@ -195,6 +196,8 @@ fun MochiCamScreen() {
     var watermarkOn by rememberSaveable { mutableStateOf(prefs.watermark) }
     var aspectName by rememberSaveable { mutableStateOf(prefs.aspect) }
     var showSettings by rememberSaveable { mutableStateOf(false) }
+    var showFilters by rememberSaveable { mutableStateOf(true) }
+    var beautyOpen by rememberSaveable { mutableStateOf(false) }
 
     val adjustedParams = remember(selectedPreset, beautySoft, beautyGlow, beautyWarm) {
         adjustParams(selectedPreset.params, beautySoft, beautyGlow, beautyWarm)
@@ -449,7 +452,7 @@ fun MochiCamScreen() {
                         )
                     }
 
-                    if (selectedIndex != 0) {
+                    if (showFilters && selectedIndex != 0) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -484,7 +487,7 @@ fun MochiCamScreen() {
                                 modifier = Modifier.width(42.dp),
                             )
                         }
-                    } else {
+                    } else if (showFilters) {
                         Text(
                             text = "필터를 골라 나만의 무드를 입혀보세요",
                             color = Color.White.copy(alpha = 0.55f),
@@ -493,6 +496,7 @@ fun MochiCamScreen() {
                         )
                     }
 
+                    if (showFilters) {
                     Spacer(modifier = Modifier.height(2.dp))
 
                     Row(
@@ -544,19 +548,54 @@ fun MochiCamScreen() {
                             )
                         }
                     }
+                    }
 
-                    Spacer(modifier = Modifier.height(14.dp))
+                    if (beautyOpen) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        BeautyPanel(
+                            soft = beautySoft,
+                            glow = beautyGlow,
+                            warm = beautyWarm,
+                            onSoft = { beautySoft = it; prefs.beautySoft = it },
+                            onGlow = { beautyGlow = it; prefs.beautyGlow = it },
+                            onWarm = { beautyWarm = it; prefs.beautyWarm = it },
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+                    }
 
-                    ShutterButton(
-                        capturing = capturing,
-                        enabled = imageCapture != null,
-                        onClick = takePhoto,
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        ToggleCircle(
+                            label = "필터",
+                            active = showFilters,
+                            onClick = { showFilters = !showFilters },
+                        )
+                        Spacer(modifier = Modifier.width(24.dp))
+                        ShutterButton(
+                            capturing = capturing,
+                            enabled = imageCapture != null,
+                            onClick = takePhoto,
+                        )
+                        Spacer(modifier = Modifier.width(24.dp))
+                        ToggleCircle(
+                            label = "뷰티",
+                            active = beautyOpen,
+                            onClick = { beautyOpen = !beautyOpen },
+                        )
+                    }
 
                     Spacer(modifier = Modifier.height(7.dp))
 
                     Text(
-                        text = if (capturing) "필터 입히는 중..." else "사진은 Pictures/MochiCam에 저장돼요",
+                        text = when {
+                            capturing -> "필터 입히는 중..."
+                            beautyOpen -> "뷰티 보정 중"
+                            !showFilters -> "필터 버튼을 눌러 필터를 골라보세요"
+                            else -> "사진은 Pictures/MochiCam에 저장돼요"
+                        },
                         color = Color.White.copy(alpha = 0.6f),
                         fontSize = 11.sp,
                     )
@@ -584,25 +623,14 @@ fun MochiCamScreen() {
 
         if (showSettings) {
             SettingsSheet(
-                beautySoft = beautySoft,
-                beautyGlow = beautyGlow,
-                beautyWarm = beautyWarm,
                 gridOn = gridOn,
                 mirrorSelfie = mirrorSelfie,
                 watermarkOn = watermarkOn,
                 aspect = PhotoAspect.fromName(aspectName),
-                onSoft = { beautySoft = it; prefs.beautySoft = it },
-                onGlow = { beautyGlow = it; prefs.beautyGlow = it },
-                onWarm = { beautyWarm = it; prefs.beautyWarm = it },
                 onGrid = { gridOn = it; prefs.grid = it },
                 onMirror = { mirrorSelfie = it; prefs.mirrorSelfie = it },
                 onWatermark = { watermarkOn = it; prefs.watermark = it },
                 onAspect = { aspectName = it.name; prefs.aspect = it.name },
-                onResetBeauty = {
-                    beautySoft = 0f; prefs.beautySoft = 0f
-                    beautyGlow = 0f; prefs.beautyGlow = 0f
-                    beautyWarm = 0f; prefs.beautyWarm = 0f
-                },
                 onClose = { showSettings = false },
             )
         }
@@ -611,21 +639,14 @@ fun MochiCamScreen() {
 
 @Composable
 private fun SettingsSheet(
-    beautySoft: Float,
-    beautyGlow: Float,
-    beautyWarm: Float,
     gridOn: Boolean,
     mirrorSelfie: Boolean,
     watermarkOn: Boolean,
     aspect: PhotoAspect,
-    onSoft: (Float) -> Unit,
-    onGlow: (Float) -> Unit,
-    onWarm: (Float) -> Unit,
     onGrid: (Boolean) -> Unit,
     onMirror: (Boolean) -> Unit,
     onWatermark: (Boolean) -> Unit,
     onAspect: (PhotoAspect) -> Unit,
-    onResetBeauty: () -> Unit,
     onClose: () -> Unit,
 ) {
     Box(modifier = Modifier.fillMaxSize()) {
@@ -660,32 +681,6 @@ private fun SettingsSheet(
             }
 
             Spacer(modifier = Modifier.height(14.dp))
-            Text(
-                text = "뷰티 보정",
-                color = MochiPink,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Bold,
-            )
-            Text(
-                text = "선택한 필터 위에 피부 보정이 자연스럽게 더해져요.",
-                color = Color.White.copy(alpha = 0.55f),
-                fontSize = 11.sp,
-                modifier = Modifier.padding(top = 2.dp, bottom = 4.dp),
-            )
-            BeautySliderRow("피부 보정", beautySoft, onSoft)
-            BeautySliderRow("피부 광채", beautyGlow, onGlow)
-            BeautySliderRow("생기 (웜톤)", beautyWarm, onWarm)
-            Text(
-                text = "뷰티 초기화",
-                color = Color.White.copy(alpha = 0.65f),
-                fontSize = 12.sp,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(8.dp))
-                    .clickable(onClick = onResetBeauty)
-                    .padding(vertical = 6.dp, horizontal = 4.dp),
-            )
-
-            Spacer(modifier = Modifier.height(10.dp))
             Text(
                 text = "촬영 · 저장",
                 color = MochiPink,
@@ -892,6 +887,79 @@ private fun FilterChip(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.Center,
+        )
+    }
+}
+
+@Composable
+private fun BeautyPanel(
+    soft: Float,
+    glow: Float,
+    warm: Float,
+    onSoft: (Float) -> Unit,
+    onGlow: (Float) -> Unit,
+    onWarm: (Float) -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp)
+            .clip(RoundedCornerShape(18.dp))
+            .background(Color.Black.copy(alpha = 0.55f))
+            .border(1.dp, Color.White.copy(alpha = 0.15f), RoundedCornerShape(18.dp))
+            .padding(horizontal = 14.dp, vertical = 4.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = "뷰티 보정",
+                color = MochiPink,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                text = "초기화",
+                color = Color.White.copy(alpha = 0.6f),
+                fontSize = 11.sp,
+                modifier = Modifier
+                    .clickable {
+                        onSoft(0f)
+                        onGlow(0f)
+                        onWarm(0f)
+                    }
+                    .padding(horizontal = 6.dp, vertical = 4.dp),
+            )
+        }
+        BeautySliderRow("피부 보정", soft, onSoft)
+        BeautySliderRow("피부 광채", glow, onGlow)
+        BeautySliderRow("생기 (웜톤)", warm, onWarm)
+    }
+}
+
+@Composable
+private fun ToggleCircle(
+    label: String,
+    active: Boolean,
+    onClick: () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .size(56.dp)
+            .clip(CircleShape)
+            .background(if (active) MochiPink else Color.Black.copy(alpha = 0.45f))
+            .border(
+                1.dp,
+                Color.White.copy(alpha = if (active) 0.9f else 0.25f),
+                CircleShape,
+            )
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = label,
+            color = Color.White,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.SemiBold,
         )
     }
 }

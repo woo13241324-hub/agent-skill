@@ -12,7 +12,9 @@
   - 시네마: 시네마틱 틸/오렌지, 시네마 블루, 느와르, 미드나잇, 네온 나이트, Y2K
 - 설정 패널(SharedPreferences 저장): 뷰티 보정(피부 보정·피부 광채·생기 웜톤), 사진 비율(원본·1:1·3:4·9:16), 격자(3×3), 셀피 좌우 반전 저장, 워터마크
 - 필터 강도 슬라이더 (0~100%) — 전체 필터에 1.22x 펀치 + 매 변경마다 셰이더를 새로 적용해 강도 변화가 확실히 보임
-- 필터 칩에 **고정 모찌떡 사진 썸네일**로 각 필터의 느낌을 미리 보여줌 (`res/drawable-nodpi/mochi_sample.jpg`)
+- 필터 칩에 **고정 샘플 사진(사용자 사진)**로 각 필터 느낌 미리보기 (`res/drawable-nodpi/filter_sample.jpg`)
+- 하단 버튼: **필터**(누르면 필터 선택창 토글) / 셔터 / **뷰티**(누르면 뷰티 보정 패널 토글) — 프리뷰를 가리지 않는 반투명 패널
+- 인기 탭이 기본 — Ulike/SODA 유료 필터 느낌의 인기 필터 12종만 바로 노출
 - 전/후면 전환, 손전등(토치) 토글
 - 사진 촬영 → 필터 적용 → `Pictures/MochiCam`에 JPEG 저장 (MediaStore, 별도 저장 권한 불필요)
 - 필터는 미리보기와 저장 사진에 **동일한 AGSL 셰이더** 사용 (미리보기 = PreviewView RenderEffect, 저장 = RenderNode + HardwareRenderer)
@@ -41,4 +43,4 @@ gradle :app:assembleDebug
 - `app/src/main/java/com/mochicam/app/util/PhotoSaver.kt` — MediaStore 저장
 
 ## 크레딧
-- 필터 썸네일 샘플 사진: Wikimedia Commons `Mochi Ice Cream.jpg` (Public domain)
+- 필터 썸네일 샘플 사진: 사용자 제공 사진

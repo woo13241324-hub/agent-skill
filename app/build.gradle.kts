@@ -12,8 +12,8 @@ android {
         applicationId = "com.mochicam.app"
         minSdk = 33
         targetSdk = 35
-        versionCode = 3
-        versionName = "1.3"
+        versionCode = 4
+        versionName = "1.4"
     }
 
     buildTypes {
