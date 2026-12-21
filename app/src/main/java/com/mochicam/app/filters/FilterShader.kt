@@ -15,7 +15,7 @@ import android.media.ImageReader
  * and the full-resolution saved photo (RenderEffect on an offscreen RenderNode).
  */
 object FilterShader {
-    const val AGSL: String = """
+    val AGSL: String = """
         uniform shader input;
         uniform float2 uResolution;
         uniform float uIntensity;
