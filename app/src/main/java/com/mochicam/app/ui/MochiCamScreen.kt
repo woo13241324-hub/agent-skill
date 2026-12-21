@@ -238,6 +238,8 @@ fun MochiCamScreen() {
                 intensity,
                 previewSize.width,
                 previewSize.height,
+                beauty,
+                faceGeometry,
             )
         }
     }
@@ -749,14 +751,14 @@ private fun buildFaceGeometry(face: Face, imgW: Int, imgH: Int, rotation: Int): 
     val uprightH = if (swap) imgW else imgH
     if (uprightW <= 0 || uprightH <= 0) return null
 
-    fun nx(x: Int) = (x / uprightW.toFloat()).coerceIn(0f, 1f)
-    fun ny(y: Int) = (y / uprightH.toFloat()).coerceIn(0f, 1f)
+    fun nx(x: Float) = (x / uprightW.toFloat()).coerceIn(0f, 1f)
+    fun ny(y: Float) = (y / uprightH.toFloat()).coerceIn(0f, 1f)
 
     val box = face.boundingBox
-    val faceCx = nx((box.left + box.right) / 2)
-    val faceCy = ny((box.top + box.bottom) / 2)
-    val faceRx = (nx(box.width()) * 0.5f).coerceAtLeast(0.05f)
-    val faceRy = (ny(box.height()) * 0.55f).coerceAtLeast(0.05f)
+    val faceCx = nx((box.left + box.right) / 2f)
+    val faceCy = ny((box.top + box.bottom) / 2f)
+    val faceRx = (nx(box.width().toFloat()) * 0.5f).coerceAtLeast(0.05f)
+    val faceRy = (ny(box.height().toFloat()) * 0.55f).coerceAtLeast(0.05f)
 
     fun contourPoints(type: Int): List<Pair<Float, Float>>? {
         val contour = face.getContour(type) ?: return null
@@ -1145,10 +1147,10 @@ private fun BeautyPanel(
                         modifier = Modifier.width(92.dp),
                     )
                     listOf(
-                        0xFFE86A92, // 로즈
-                        0xFFFF8A70, // 코랄
-                        0xFFD94F5C, // 레드
-                        0xFFC98B79, // 누드
+                        0xFFE86A92.toInt(), // 로즈
+                        0xFFFF8A70.toInt(), // 코랄
+                        0xFFD94F5C.toInt(), // 레드
+                        0xFFC98B79.toInt(), // 누드
                     ).forEach { colorValue ->
                         val selected = beauty.lipColor == colorValue
                         Box(
