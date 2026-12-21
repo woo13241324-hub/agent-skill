@@ -1,4 +1,4 @@
-package com.mochicam.app.ui
+﻿package com.mochicam.app.ui
 
 import android.Manifest
 import android.content.Context
@@ -21,6 +21,7 @@ import androidx.camera.core.ImageProxy
 import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -63,10 +64,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asComposeRenderEffect
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -78,6 +85,8 @@ import com.mochicam.app.filters.FilterShader
 import com.mochicam.app.filters.Filters
 import com.mochicam.app.util.PhotoSaver
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -112,7 +121,10 @@ fun MochiCamScreen() {
             scaleType = PreviewView.ScaleType.FILL_CENTER
         }
     }
-    val previewController = remember { PreviewFilterController(previewView) }
+    var filterError by remember { mutableStateOf<String?>(null) }
+    val previewController = remember {
+        PreviewFilterController(previewView) { message -> filterError = message }
+    }
 
     var selectedIndex by rememberSaveable { mutableIntStateOf(0) }
     var intensity by rememberSaveable { mutableFloatStateOf(1f) }
@@ -162,6 +174,26 @@ fun MochiCamScreen() {
         }
     }
 
+    // Small raw frame used to show a live thumbnail for every filter chip.
+    var sampleBitmap by remember { mutableStateOf<ImageBitmap?>(null) }
+    LaunchedEffect(imageCapture, lensFacing) {
+        if (imageCapture == null) return@LaunchedEffect
+        sampleBitmap = null
+        while (isActive) {
+            delay(if (sampleBitmap == null) 700 else 15000)
+            val raw = try {
+                previewView.bitmap
+            } catch (t: Throwable) {
+                Log.w(TAG, "Preview bitmap snapshot failed", t)
+                null
+            }
+            if (raw != null) {
+                val thumb = withContext(Dispatchers.Default) { centerSquareThumb(raw, 192) }
+                if (thumb != null) sampleBitmap = thumb.asImageBitmap()
+            }
+        }
+    }
+
     val takePhoto: () -> Unit = {
         val capture = imageCapture
         if (capture != null && !capturing) {
@@ -197,9 +229,12 @@ fun MochiCamScreen() {
                                     Toast.makeText(context, "모찌캠에 저장했어요", Toast.LENGTH_SHORT).show()
                                 } catch (t: Throwable) {
                                     Log.e(TAG, "Capture processing failed", t)
+                                    val reason = (t.message ?: "알 수 없는 오류")
+                                        .replace('\n', ' ')
+                                        .take(170)
                                     Toast.makeText(
                                         context,
-                                        "사진 처리 실패: ${t.message ?: "알 수 없는 오류"}",
+                                        "사진 처리 실패: $reason",
                                         Toast.LENGTH_LONG,
                                     ).show()
                                 } finally {
@@ -312,9 +347,20 @@ fun MochiCamScreen() {
                                 )
                             )
                         )
-                        .padding(top = 28.dp, bottom = 14.dp),
+                        .padding(top = 24.dp, bottom = 12.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
+                    filterError?.let { message ->
+                        Text(
+                            text = "필터 오류: $message",
+                            color = Color(0xFFFFB4B4),
+                            fontSize = 10.sp,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
+                        )
+                    }
+
                     if (selectedIndex != 0) {
                         Row(
                             modifier = Modifier
@@ -329,6 +375,7 @@ fun MochiCamScreen() {
                                 fontWeight = FontWeight.SemiBold,
                                 modifier = Modifier.width(86.dp),
                                 maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                             Slider(
                                 value = intensity,
@@ -354,7 +401,7 @@ fun MochiCamScreen() {
                             text = "필터를 골라 나만의 무드를 입혀보세요",
                             color = Color.White.copy(alpha = 0.55f),
                             fontSize = 12.sp,
-                            modifier = Modifier.padding(bottom = 8.dp),
+                            modifier = Modifier.padding(bottom = 6.dp),
                         )
                     }
 
@@ -362,12 +409,13 @@ fun MochiCamScreen() {
 
                     LazyRow(
                         state = rememberLazyListState(),
-                        contentPadding = PaddingValues(horizontal = 16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         itemsIndexed(Filters.presets) { index, preset ->
-                            FilterPill(
-                                name = preset.name,
+                            FilterChip(
+                                preset = preset,
+                                sample = sampleBitmap,
                                 selected = index == selectedIndex,
                                 onClick = {
                                     selectedIndex = index
@@ -377,7 +425,7 @@ fun MochiCamScreen() {
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(16.dp))
+                    Spacer(modifier = Modifier.height(14.dp))
 
                     ShutterButton(
                         capturing = capturing,
@@ -385,7 +433,7 @@ fun MochiCamScreen() {
                         onClick = takePhoto,
                     )
 
-                    Spacer(modifier = Modifier.height(8.dp))
+                    Spacer(modifier = Modifier.height(7.dp))
 
                     Text(
                         text = if (capturing) "필터 입히는 중..." else "사진은 Pictures/MochiCam에 저장돼요",
@@ -457,28 +505,70 @@ private fun PillButton(
 }
 
 @Composable
-private fun FilterPill(
-    name: String,
+private fun FilterChip(
+    preset: FilterPreset,
+    sample: ImageBitmap?,
     selected: Boolean,
     onClick: () -> Unit,
 ) {
-    val bg = if (selected) MochiPink else Color.Black.copy(alpha = 0.45f)
-    val border = if (selected) Color.White.copy(alpha = 0.6f) else Color.White.copy(alpha = 0.22f)
-    Box(
+    val borderColor = if (selected) MochiPink else Color.White.copy(alpha = 0.18f)
+    Column(
         modifier = Modifier
-            .clip(RoundedCornerShape(50))
-            .background(bg)
-            .border(1.dp, border, RoundedCornerShape(50))
+            .width(72.dp)
+            .clip(RoundedCornerShape(14.dp))
             .clickable(onClick = onClick)
-            .padding(horizontal = 15.dp, vertical = 9.dp),
-        contentAlignment = Alignment.Center,
+            .padding(vertical = 2.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
+        Box(
+            modifier = Modifier
+                .size(58.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .background(MochiInk)
+                .border(if (selected) 2.dp else 1.dp, borderColor, RoundedCornerShape(14.dp)),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (sample != null) {
+                val shader = remember(preset.id) { RuntimeShader(FilterShader.AGSL) }
+                Image(
+                    bitmap = sample,
+                    contentDescription = preset.name,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            val w = size.width.coerceAtLeast(1f)
+                            val h = size.height.coerceAtLeast(1f)
+                            FilterShader.bind(shader, preset.params, 1f, w, h)
+                            renderEffect = RenderEffect
+                                .createRuntimeShaderEffect(shader, FilterShader.SOURCE_UNIFORM)
+                                .asComposeRenderEffect()
+                        },
+                )
+            } else {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.linearGradient(
+                                listOf(
+                                    MochiPink.copy(alpha = 0.85f),
+                                    Color(0xFF9C6BFF),
+                                )
+                            )
+                        )
+                )
+            }
+        }
+        Spacer(modifier = Modifier.height(5.dp))
         Text(
-            text = name,
-            color = if (selected) Color.White else Color.White.copy(alpha = 0.86f),
-            fontSize = 13.sp,
+            text = preset.name,
+            color = if (selected) Color.White else Color.White.copy(alpha = 0.78f),
+            fontSize = 11.sp,
             fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
             maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center,
         )
     }
 }
@@ -510,7 +600,10 @@ private fun ShutterButton(
     }
 }
 
-private class PreviewFilterController(private val view: PreviewView) {
+private class PreviewFilterController(
+    private val view: PreviewView,
+    private val onError: (String?) -> Unit,
+) {
     private var shader: RuntimeShader? = null
     private var presetId: String? = null
 
@@ -525,9 +618,13 @@ private class PreviewFilterController(private val view: PreviewView) {
                 shader!!
             }
             FilterShader.bind(current, preset.params, intensity, width.toFloat(), height.toFloat())
-            view.setRenderEffect(RenderEffect.createRuntimeShaderEffect(current, "input"))
+            view.setRenderEffect(
+                RenderEffect.createRuntimeShaderEffect(current, FilterShader.SOURCE_UNIFORM)
+            )
+            onError(null)
         } catch (t: Throwable) {
             Log.e(TAG, "Preview filter failed", t)
+            onError(t.message?.replace('\n', ' ')?.take(180) ?: t.javaClass.simpleName)
         }
     }
 }
@@ -546,6 +643,33 @@ private suspend fun awaitCameraProvider(context: Context): ProcessCameraProvider
             ContextCompat.getMainExecutor(context),
         )
     }
+
+private fun centerSquareThumb(source: Bitmap, target: Int): Bitmap? {
+    return try {
+        var current = source
+        val side = minOf(current.width, current.height)
+        if (current.width != side || current.height != side) {
+            val cropped = Bitmap.createBitmap(
+                current,
+                (current.width - side) / 2,
+                (current.height - side) / 2,
+                side,
+                side,
+            )
+            if (cropped !== current) {
+                current.recycle()
+                current = cropped
+            }
+        }
+        val scaled = Bitmap.createScaledBitmap(current, target, target, true)
+        if (scaled !== current) current.recycle()
+        scaled
+    } catch (t: Throwable) {
+        Log.w(TAG, "Thumbnail crop failed", t)
+        runCatching { source.recycle() }
+        null
+    }
+}
 
 private fun processAndSave(
     context: Context,
@@ -578,13 +702,7 @@ private fun processAndSave(
         bitmap = scaled
     }
 
-    val filtered = try {
-        FilterShader.renderFilteredBitmap(bitmap, preset, intensity)
-    } catch (t: Throwable) {
-        Log.e(TAG, "Filter render failed, saving unfiltered photo", t)
-        bitmap
-    }
-
+    val filtered = FilterShader.renderFilteredBitmap(bitmap, preset, intensity)
     val saved = PhotoSaver.saveToGallery(context, filtered)
     if (filtered !== bitmap) filtered.recycle()
     bitmap.recycle()

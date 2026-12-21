@@ -1,4 +1,4 @@
-package com.mochicam.app.filters
+﻿package com.mochicam.app.filters
 
 import android.graphics.Bitmap
 import android.graphics.ColorSpace
@@ -15,8 +15,10 @@ import android.media.ImageReader
  * and the full-resolution saved photo (RenderEffect on an offscreen RenderNode).
  */
 object FilterShader {
+    const val SOURCE_UNIFORM = "uSource"
+
     val AGSL: String = """
-        uniform shader input;
+        uniform shader uSource;
         uniform float2 uResolution;
         uniform float uIntensity;
         uniform float uExposure;
@@ -39,7 +41,7 @@ object FilterShader {
             float2 zero = float2(0.0);
             float2 maxC = uResolution - float2(1.0);
             float2 c = clamp(fragCoord, zero, maxC);
-            float4 src = float4(input.eval(c));
+            float4 src = float4(uSource.eval(c));
             float3 col = src.rgb;
             float3 blurred = col;
 
@@ -47,14 +49,14 @@ object FilterShader {
                 float amt = max(uSoft, 0.35);
                 float r = amt * max(uResolution.x, uResolution.y) * 0.006;
                 float3 b = col * 4.0;
-                b += float3(input.eval(clamp(c + float2(r, 0.0), zero, maxC)).rgb) * 2.0;
-                b += float3(input.eval(clamp(c - float2(r, 0.0), zero, maxC)).rgb) * 2.0;
-                b += float3(input.eval(clamp(c + float2(0.0, r), zero, maxC)).rgb) * 2.0;
-                b += float3(input.eval(clamp(c - float2(0.0, r), zero, maxC)).rgb) * 2.0;
-                b += float3(input.eval(clamp(c + float2(r, r), zero, maxC)).rgb);
-                b += float3(input.eval(clamp(c + float2(-r, r), zero, maxC)).rgb);
-                b += float3(input.eval(clamp(c + float2(r, -r), zero, maxC)).rgb);
-                b += float3(input.eval(clamp(c + float2(-r, -r), zero, maxC)).rgb);
+                b += float3(uSource.eval(clamp(c + float2(r, 0.0), zero, maxC)).rgb) * 2.0;
+                b += float3(uSource.eval(clamp(c - float2(r, 0.0), zero, maxC)).rgb) * 2.0;
+                b += float3(uSource.eval(clamp(c + float2(0.0, r), zero, maxC)).rgb) * 2.0;
+                b += float3(uSource.eval(clamp(c - float2(0.0, r), zero, maxC)).rgb) * 2.0;
+                b += float3(uSource.eval(clamp(c + float2(r, r), zero, maxC)).rgb);
+                b += float3(uSource.eval(clamp(c + float2(-r, r), zero, maxC)).rgb);
+                b += float3(uSource.eval(clamp(c + float2(r, -r), zero, maxC)).rgb);
+                b += float3(uSource.eval(clamp(c + float2(-r, -r), zero, maxC)).rgb);
                 blurred = b / 16.0;
                 if (uSoft > 0.001) {
                     col = mix(col, blurred, clamp(uSoft, 0.0, 1.0));
@@ -147,7 +149,7 @@ object FilterShader {
         val width = source.width
         val height = source.height
         val shader = newShader(preset, intensity, width.toFloat(), height.toFloat())
-        val effect = RenderEffect.createRuntimeShaderEffect(shader, "input")
+        val effect = RenderEffect.createRuntimeShaderEffect(shader, SOURCE_UNIFORM)
 
         val node = RenderNode("mochicam-filter")
         node.setPosition(0, 0, width, height)
@@ -168,17 +170,17 @@ object FilterShader {
             renderer.createRenderRequest().setWaitForPresent(true).syncAndDraw()
 
             val image = reader.acquireNextImage()
-                ?: throw IllegalStateException("필터 결과 이미지를 받지 못했어요")
+                ?: throw IllegalStateException("?꾪꽣 寃곌낵 ?대?吏瑜?諛쏆? 紐삵뻽?댁슂")
             try {
                 val buffer = image.hardwareBuffer
-                    ?: throw IllegalStateException("이미지 버퍼가 없어요")
+                    ?: throw IllegalStateException("?대?吏 踰꾪띁媛 ?놁뼱??)
                 try {
                     val hardwareBitmap = Bitmap.wrapHardwareBuffer(
                         buffer,
                         ColorSpace.get(ColorSpace.Named.SRGB),
-                    ) ?: throw IllegalStateException("하드웨어 비트맵을 만들지 못했어요")
+                    ) ?: throw IllegalStateException("?섎뱶?⑥뼱 鍮꾪듃留듭쓣 留뚮뱾吏 紐삵뻽?댁슂")
                     return hardwareBitmap.copy(Bitmap.Config.ARGB_8888, false)
-                        ?: throw IllegalStateException("비트맵 변환에 실패했어요")
+                        ?: throw IllegalStateException("鍮꾪듃留?蹂?섏뿉 ?ㅽ뙣?덉뼱??)
                 } finally {
                     buffer.close()
                 }
