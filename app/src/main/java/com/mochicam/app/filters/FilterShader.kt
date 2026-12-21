@@ -15,6 +15,7 @@ import android.media.ImageReader
  * and the full-resolution saved photo (RenderEffect on an offscreen RenderNode).
  */
 object FilterShader {
+    // "input" is a reserved keyword in AGSL, so the source shader uniform is "uSource".
     const val SOURCE_UNIFORM = "uSource"
 
     val AGSL: String = """
@@ -170,17 +171,17 @@ object FilterShader {
             renderer.createRenderRequest().setWaitForPresent(true).syncAndDraw()
 
             val image = reader.acquireNextImage()
-                ?: throw IllegalStateException("?꾪꽣 寃곌낵 ?대?吏瑜?諛쏆? 紐삵뻽?댁슂")
+                ?: throw IllegalStateException("필터 결과 이미지를 받지 못했어요")
             try {
                 val buffer = image.hardwareBuffer
-                    ?: throw IllegalStateException("?대?吏 踰꾪띁媛 ?놁뼱??)
+                    ?: throw IllegalStateException("이미지 버퍼가 없어요")
                 try {
                     val hardwareBitmap = Bitmap.wrapHardwareBuffer(
                         buffer,
                         ColorSpace.get(ColorSpace.Named.SRGB),
-                    ) ?: throw IllegalStateException("?섎뱶?⑥뼱 鍮꾪듃留듭쓣 留뚮뱾吏 紐삵뻽?댁슂")
+                    ) ?: throw IllegalStateException("하드웨어 비트맵을 만들지 못했어요")
                     return hardwareBitmap.copy(Bitmap.Config.ARGB_8888, false)
-                        ?: throw IllegalStateException("鍮꾪듃留?蹂?섏뿉 ?ㅽ뙣?덉뼱??)
+                        ?: throw IllegalStateException("비트맵 변환에 실패했어요")
                 } finally {
                     buffer.close()
                 }
