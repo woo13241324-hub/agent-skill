@@ -174,7 +174,7 @@ fun MochiCamScreen() {
     }
 
     // Fixed mochi photo used to preview every filter in the chip list.
-    val mochiSample = imageResource(R.drawable.mochi_sample)
+    val mochiSample: ImageBitmap = ImageBitmap.imageResource(R.drawable.mochi_sample)
 
     val takePhoto: () -> Unit = {
         val capture = imageCapture
