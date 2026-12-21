@@ -17,6 +17,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
+import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
 import androidx.camera.core.ImageProxy
@@ -28,6 +29,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -78,6 +80,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
@@ -91,21 +94,29 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.face.Face
+import com.google.mlkit.vision.face.FaceContour
+import com.google.mlkit.vision.face.FaceDetection
+import com.google.mlkit.vision.face.FaceDetectorOptions
 import com.mochicam.app.R
 import com.mochicam.app.filters.FilterCategory
 import com.mochicam.app.filters.FilterParams
 import com.mochicam.app.filters.FilterPreset
 import com.mochicam.app.filters.FilterShader
 import com.mochicam.app.filters.Filters
+import com.mochicam.app.filters.BeautyState
+import com.mochicam.app.filters.FaceGeometry
 import com.mochicam.app.util.PhotoSaver
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
-import kotlin.math.abs
-import kotlin.math.roundToInt
+import java.util.concurrent.Executors
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
+import kotlin.math.abs
+import kotlin.math.roundToInt
 
 private const val TAG = "MochiCam"
 
@@ -180,17 +191,33 @@ fun MochiCamScreen() {
 
     val mochiSample: ImageBitmap = ImageBitmap.imageResource(R.drawable.filter_sample)
 
-    val defaultHot = Filters.presets.indexOfFirst { it.id == "pure" }.coerceAtLeast(0)
-    var selectedIndex by rememberSaveable { mutableIntStateOf(defaultHot) }
+    // ML Kit face detection for 얼굴조절/메이크업
+    val faceDetector = remember {
+        FaceDetection.getClient(
+            FaceDetectorOptions.Builder()
+                .setContourMode(FaceDetectorOptions.CONTOUR_MODE_ALL)
+                .setPerformanceMode(FaceDetectorOptions.PERFORMANCE_MODE_FAST)
+                .build()
+        )
+    }
+    val analysisExecutor = remember { Executors.newSingleThreadExecutor() }
+    var faceGeometry by remember { mutableStateOf<FaceGeometry?>(null) }
+
+    var selectedIndex by rememberSaveable { mutableIntStateOf(Filters.presets.indexOfFirst { it.id == "pure" }.coerceAtLeast(0)) }
     var selectedCategory by rememberSaveable { mutableIntStateOf(1) } // 인기 탭
     var intensity by rememberSaveable { mutableFloatStateOf(1f) }
     var previewSize by remember { mutableStateOf(IntSize.Zero) }
     val selectedPreset = Filters.presets[selectedIndex]
 
-    // Ulike / SODA style beauty adjustments (persisted in SharedPreferences).
-    var beautySoft by rememberSaveable { mutableFloatStateOf(prefs.beautySoft) }
-    var beautyGlow by rememberSaveable { mutableFloatStateOf(prefs.beautyGlow) }
-    var beautyWarm by rememberSaveable { mutableFloatStateOf(prefs.beautyWarm) }
+    // 뷰티 (SODA 스타일: 피부 · 얼굴 · 메이크업)
+    var beauty by remember { mutableStateOf(prefs.loadBeauty()) }
+    var beautyTab by rememberSaveable { mutableIntStateOf(0) }
+    val updateBeauty: ((BeautyState) -> BeautyState) -> Unit = { transform ->
+        val next = transform(beauty)
+        beauty = next
+        prefs.saveBeauty(next)
+    }
+
     var gridOn by rememberSaveable { mutableStateOf(prefs.grid) }
     var mirrorSelfie by rememberSaveable { mutableStateOf(prefs.mirrorSelfie) }
     var watermarkOn by rememberSaveable { mutableStateOf(prefs.watermark) }
@@ -199,12 +226,12 @@ fun MochiCamScreen() {
     var showFilters by rememberSaveable { mutableStateOf(true) }
     var beautyOpen by rememberSaveable { mutableStateOf(false) }
 
-    val adjustedParams = remember(selectedPreset, beautySoft, beautyGlow, beautyWarm) {
-        adjustParams(selectedPreset.params, beautySoft, beautyGlow, beautyWarm)
+    val adjustedParams = remember(selectedPreset, beauty) {
+        adjustParams(selectedPreset.params, beauty)
     }
     val visiblePresets = remember(selectedCategory) { presetsForTab(selectedCategory) }
 
-    LaunchedEffect(adjustedParams, intensity, previewSize) {
+    LaunchedEffect(adjustedParams, intensity, previewSize, beauty, faceGeometry) {
         if (previewSize.width > 0 && previewSize.height > 0) {
             previewController.applyToPreview(
                 adjustedParams,
@@ -221,11 +248,14 @@ fun MochiCamScreen() {
     var capturing by remember { mutableStateOf(false) }
     var torchOn by remember { mutableStateOf(false) }
     var cameraError by remember { mutableStateOf<String?>(null) }
+    var zoomLevel by remember { mutableFloatStateOf(1f) }
 
     LaunchedEffect(hasPermission, lensFacing, lifecycleOwner) {
         if (!hasPermission) return@LaunchedEffect
         try {
             cameraError = null
+            faceGeometry = null
+            zoomLevel = 1f
             val provider = awaitCameraProvider(context)
             provider.unbindAll()
             val preview = Preview.Builder().build().also {
@@ -234,8 +264,21 @@ fun MochiCamScreen() {
             val capture = ImageCapture.Builder()
                 .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
                 .build()
+            val analysis = ImageAnalysis.Builder()
+                .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+                .build()
+                .also {
+                    it.setAnalyzer(analysisExecutor) { image ->
+                        analyzeFace(
+                            image = image,
+                            detector = faceDetector,
+                            onResult = { faceGeometry = it },
+                        )
+                    }
+                }
             val selector = CameraSelector.Builder().requireLensFacing(lensFacing).build()
-            val bound = provider.bindToLifecycle(lifecycleOwner, selector, preview, capture)
+            val bound = provider.bindToLifecycle(lifecycleOwner, selector, preview, capture, analysis)
+            analysis.targetRotation = previewView.display?.rotation ?: Surface.ROTATION_0
             imageCapture = capture
             camera = bound
             torchOn = false
@@ -254,6 +297,8 @@ fun MochiCamScreen() {
             try {
                 capture.targetRotation = previewView.display?.rotation ?: Surface.ROTATION_0
                 val paramsForShot = adjustedParams
+                val beautyForShot = beauty
+                val geometryForShot = faceGeometry
                 val strength = intensity
                 val front = lensFacing == CameraSelector.LENS_FACING_FRONT
                 val mirror = mirrorSelfie
@@ -287,6 +332,8 @@ fun MochiCamScreen() {
                                             rotationDegrees = rotation,
                                             params = paramsForShot,
                                             intensity = strength,
+                                            beauty = beautyForShot,
+                                            geometry = geometryForShot,
                                             frontCamera = front,
                                             mirrorSelfie = mirror,
                                             watermark = mark,
@@ -357,7 +404,24 @@ fun MochiCamScreen() {
         if (hasPermission) {
             AndroidView(
                 factory = { previewView },
-                modifier = Modifier.fillMaxSize().onSizeChanged { previewSize = it },
+                modifier = Modifier
+                    .fillMaxSize()
+                    .onSizeChanged { previewSize = it }
+                    .pointerInput(Unit) {
+                        detectTransformGestures { _, _, zoom, _ ->
+                            val cam = camera
+                            if (cam != null && zoom > 0.01f) {
+                                val state = cam.cameraInfo.zoomState.value
+                                val maxZoom = state?.maxZoomRatio ?: 1f
+                                val current = state?.zoomRatio ?: zoomLevel
+                                val target = (current * zoom).coerceIn(1f, maxZoom)
+                                if (target != current) {
+                                    cam.cameraControl.setZoomRatio(target)
+                                    zoomLevel = target
+                                }
+                            }
+                        }
+                    },
             )
             if (gridOn) {
                 Canvas(modifier = Modifier.fillMaxSize()) {
@@ -369,6 +433,22 @@ fun MochiCamScreen() {
                         drawLine(lineColor, Offset(x, 0f), Offset(x, size.height), strokeWidth = stroke)
                         drawLine(lineColor, Offset(0f, y), Offset(size.width, y), strokeWidth = stroke)
                     }
+                }
+            }
+            if (zoomLevel > 1.02f) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .padding(top = 66.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(Color.Black.copy(alpha = 0.45f))
+                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                ) {
+                    Text(
+                        text = "x" + "%.1f".format(zoomLevel),
+                        color = Color.White,
+                        fontSize = 11.sp,
+                    )
                 }
             }
         } else {
@@ -497,68 +577,65 @@ fun MochiCamScreen() {
                     }
 
                     if (showFilters) {
-                    Spacer(modifier = Modifier.height(2.dp))
+                        Spacer(modifier = Modifier.height(2.dp))
 
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState())
-                            .padding(horizontal = 16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        CATEGORY_TABS.forEachIndexed { index, tab ->
-                            val selected = index == selectedCategory
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(50))
-                                    .background(
-                                        if (selected) MochiPink.copy(alpha = 0.22f)
-                                        else Color.Transparent
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState())
+                                .padding(horizontal = 16.dp),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            CATEGORY_TABS.forEachIndexed { index, tab ->
+                                val selected = index == selectedCategory
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(50))
+                                        .background(
+                                            if (selected) MochiPink.copy(alpha = 0.22f)
+                                            else Color.Transparent
+                                        )
+                                        .clickable { selectCategory(index) }
+                                        .padding(horizontal = 10.dp, vertical = 5.dp),
+                                ) {
+                                    Text(
+                                        text = tab.label,
+                                        color = if (selected) MochiPink else Color.White.copy(alpha = 0.7f),
+                                        fontSize = 12.sp,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
                                     )
-                                    .clickable { selectCategory(index) }
-                                    .padding(horizontal = 10.dp, vertical = 5.dp),
-                            ) {
-                                Text(
-                                    text = tab.label,
-                                    color = if (selected) MochiPink else Color.White.copy(alpha = 0.7f),
-                                    fontSize = 12.sp,
-                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                                }
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(6.dp))
+
+                        LazyRow(
+                            state = rememberLazyListState(),
+                            contentPadding = PaddingValues(horizontal = 12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            items(visiblePresets, key = { it.id }) { preset ->
+                                val globalIndex = Filters.presets.indexOf(preset)
+                                FilterChip(
+                                    preset = preset,
+                                    sample = mochiSample,
+                                    selected = globalIndex == selectedIndex,
+                                    onClick = {
+                                        selectedIndex = globalIndex
+                                        intensity = 1f
+                                    },
                                 )
                             }
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(6.dp))
-
-                    LazyRow(
-                        state = rememberLazyListState(),
-                        contentPadding = PaddingValues(horizontal = 12.dp),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        items(visiblePresets, key = { it.id }) { preset ->
-                            val globalIndex = Filters.presets.indexOf(preset)
-                            FilterChip(
-                                preset = preset,
-                                sample = mochiSample,
-                                selected = globalIndex == selectedIndex,
-                                onClick = {
-                                    selectedIndex = globalIndex
-                                    intensity = 1f
-                                },
-                            )
-                        }
-                    }
-                    }
-
                     if (beautyOpen) {
                         Spacer(modifier = Modifier.height(8.dp))
                         BeautyPanel(
-                            soft = beautySoft,
-                            glow = beautyGlow,
-                            warm = beautyWarm,
-                            onSoft = { beautySoft = it; prefs.beautySoft = it },
-                            onGlow = { beautyGlow = it; prefs.beautyGlow = it },
-                            onWarm = { beautyWarm = it; prefs.beautyWarm = it },
+                            beauty = beauty,
+                            hasFace = faceGeometry != null,
+                            update = updateBeauty,
                         )
                         Spacer(modifier = Modifier.height(10.dp))
                     }
@@ -635,6 +712,102 @@ fun MochiCamScreen() {
             )
         }
     }
+}
+
+private fun analyzeFace(
+    image: ImageProxy,
+    detector: com.google.mlkit.vision.face.FaceDetector,
+    onResult: (FaceGeometry?) -> Unit,
+) {
+    val mediaImage = image.image
+    if (mediaImage == null) {
+        image.close()
+        return
+    }
+    try {
+        val input = InputImage.fromMediaImage(mediaImage, image.imageInfo.rotationDegrees)
+        detector.process(input)
+            .addOnSuccessListener { faces ->
+                val face = faces.firstOrNull()
+                onResult(
+                    if (face != null) {
+                        buildFaceGeometry(face, image.width, image.height, image.imageInfo.rotationDegrees)
+                    } else null
+                )
+            }
+            .addOnFailureListener { Log.w(TAG, "face detect failed", it) }
+            .addOnCompleteListener { image.close() }
+    } catch (t: Throwable) {
+        Log.w(TAG, "analyzer error", t)
+        image.close()
+    }
+}
+
+private fun buildFaceGeometry(face: Face, imgW: Int, imgH: Int, rotation: Int): FaceGeometry? {
+    val swap = rotation == 90 || rotation == 270
+    val uprightW = if (swap) imgH else imgW
+    val uprightH = if (swap) imgW else imgH
+    if (uprightW <= 0 || uprightH <= 0) return null
+
+    fun nx(x: Int) = (x / uprightW.toFloat()).coerceIn(0f, 1f)
+    fun ny(y: Int) = (y / uprightH.toFloat()).coerceIn(0f, 1f)
+
+    val box = face.boundingBox
+    val faceCx = nx((box.left + box.right) / 2)
+    val faceCy = ny((box.top + box.bottom) / 2)
+    val faceRx = (nx(box.width()) * 0.5f).coerceAtLeast(0.05f)
+    val faceRy = (ny(box.height()) * 0.55f).coerceAtLeast(0.05f)
+
+    fun contourPoints(type: Int): List<Pair<Float, Float>>? {
+        val contour = face.getContour(type) ?: return null
+        return contour.points.map { nx(it.x) to ny(it.y) }
+    }
+
+    val lipPts = listOfNotNull(
+        contourPoints(FaceContour.UPPER_LIP_TOP),
+        contourPoints(FaceContour.UPPER_LIP_BOTTOM),
+        contourPoints(FaceContour.LOWER_LIP_TOP),
+        contourPoints(FaceContour.LOWER_LIP_BOTTOM),
+    ).flatten()
+    val lipCenter: Pair<Float, Float>
+    val lipRadii: Pair<Float, Float>
+    if (lipPts.isNotEmpty()) {
+        val xs = lipPts.map { it.first }
+        val ys = lipPts.map { it.second }
+        lipCenter = ((xs.min() + xs.max()) / 2f) to ((ys.min() + ys.max()) / 2f)
+        lipRadii = (((xs.max() - xs.min()) * 0.62f) + 0.004f) to
+            (((ys.max() - ys.min()) * 0.9f) + 0.006f)
+    } else {
+        lipCenter = faceCx to (faceCy + faceRy * 0.45f)
+        lipRadii = (faceRx * 0.45f) to (faceRy * 0.16f)
+    }
+
+    fun eyeCenter(type: Int): Pair<Float, Float>? {
+        val pts = contourPoints(type) ?: return null
+        val xs = pts.map { it.first }
+        val ys = pts.map { it.second }
+        return ((xs.min() + xs.max()) / 2f) to ((ys.min() + ys.max()) / 2f)
+    }
+
+    val eyeL = eyeCenter(FaceContour.LEFT_EYE)
+        ?: ((faceCx - faceRx * 0.35f) to (faceCy - faceRy * 0.15f))
+    val eyeR = eyeCenter(FaceContour.RIGHT_EYE)
+        ?: ((faceCx + faceRx * 0.35f) to (faceCy - faceRy * 0.15f))
+    val eyeRadius = (faceRx * 0.16f).coerceAtLeast(0.02f)
+    val cheekL = (faceCx - faceRx * 0.55f) to (faceCy + faceRy * 0.12f)
+    val cheekR = (faceCx + faceRx * 0.55f) to (faceCy + faceRy * 0.12f)
+
+    return FaceGeometry(
+        faceCenter = faceCx to faceCy,
+        faceRadii = faceRx to faceRy,
+        lipCenter = lipCenter,
+        lipRadii = lipRadii,
+        eyeL = eyeL,
+        eyeR = eyeR,
+        eyeRadius = eyeRadius,
+        cheekL = cheekL,
+        cheekR = cheekR,
+    )
 }
 
 @Composable
@@ -893,13 +1066,11 @@ private fun FilterChip(
 
 @Composable
 private fun BeautyPanel(
-    soft: Float,
-    glow: Float,
-    warm: Float,
-    onSoft: (Float) -> Unit,
-    onGlow: (Float) -> Unit,
-    onWarm: (Float) -> Unit,
+    beauty: BeautyState,
+    hasFace: Boolean,
+    update: ((BeautyState) -> BeautyState) -> Unit,
 ) {
+    var tab by rememberSaveable { mutableIntStateOf(0) }
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -907,32 +1078,97 @@ private fun BeautyPanel(
             .clip(RoundedCornerShape(18.dp))
             .background(Color.Black.copy(alpha = 0.55f))
             .border(1.dp, Color.White.copy(alpha = 0.15f), RoundedCornerShape(18.dp))
-            .padding(horizontal = 14.dp, vertical = 4.dp),
+            .padding(horizontal = 14.dp, vertical = 6.dp),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                text = "뷰티 보정",
-                color = MochiPink,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.weight(1f),
-            )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            listOf("피부", "얼굴", "메이크업").forEachIndexed { index, label ->
+                val selected = tab == index
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(if (selected) MochiPink.copy(alpha = 0.25f) else Color.Transparent)
+                        .clickable { tab = index }
+                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                ) {
+                    Text(
+                        text = label,
+                        color = if (selected) MochiPink else Color.White.copy(alpha = 0.75f),
+                        fontSize = 12.sp,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.weight(1f))
             Text(
                 text = "초기화",
                 color = Color.White.copy(alpha = 0.6f),
                 fontSize = 11.sp,
                 modifier = Modifier
-                    .clickable {
-                        onSoft(0f)
-                        onGlow(0f)
-                        onWarm(0f)
-                    }
+                    .clickable { update { BeautyState() } }
                     .padding(horizontal = 6.dp, vertical = 4.dp),
             )
         }
-        BeautySliderRow("피부 보정", soft, onSoft)
-        BeautySliderRow("피부 광채", glow, onGlow)
-        BeautySliderRow("생기 (웜톤)", warm, onWarm)
+
+        if (!hasFace && tab != 0) {
+            Text(
+                text = "얼굴을 화면에 잡아주면 적용돼요",
+                color = Color(0xFFFFD3DE),
+                fontSize = 10.sp,
+                modifier = Modifier.padding(vertical = 2.dp),
+            )
+        }
+
+        when (tab) {
+            0 -> {
+                BeautySliderRow("매끈하게", beauty.soft) { v -> update { it.copy(soft = v) } }
+                BeautySliderRow("광채", beauty.glow) { v -> update { it.copy(glow = v) } }
+                BeautySliderRow("생기 (웜톤)", beauty.warm) { v -> update { it.copy(warm = v) } }
+            }
+            1 -> {
+                BeautySliderRow("얼굴 축소", beauty.faceShrink) { v -> update { it.copy(faceShrink = v) } }
+                BeautySliderRow("눈 크기", beauty.eyeBig) { v -> update { it.copy(eyeBig = v) } }
+            }
+            else -> {
+                BeautySliderRow("립 틴트", beauty.lipStrength) { v -> update { it.copy(lipStrength = v) } }
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "색",
+                        color = Color.White.copy(alpha = 0.8f),
+                        fontSize = 12.sp,
+                        modifier = Modifier.width(92.dp),
+                    )
+                    listOf(
+                        0xFFE86A92, // 로즈
+                        0xFFFF8A70, // 코랄
+                        0xFFD94F5C, // 레드
+                        0xFFC98B79, // 누드
+                    ).forEach { colorValue ->
+                        val selected = beauty.lipColor == colorValue
+                        Box(
+                            modifier = Modifier
+                                .size(22.dp)
+                                .clip(CircleShape)
+                                .background(Color(colorValue))
+                                .border(
+                                    2.dp,
+                                    if (selected) Color.White else Color.Transparent,
+                                    CircleShape,
+                                )
+                                .clickable { update { it.copy(lipColor = colorValue) } },
+                        )
+                    }
+                }
+                BeautySliderRow("블러셔", beauty.blush) { v -> update { it.copy(blush = v) } }
+                BeautySliderRow("아이섀도", beauty.eyeMakeup) { v -> update { it.copy(eyeMakeup = v) } }
+            }
+        }
     }
 }
 
@@ -995,12 +1231,19 @@ private class PreviewFilterController(
     private val view: PreviewView,
     private val onError: (String?) -> Unit,
 ) {
-    fun applyToPreview(params: FilterParams, intensity: Float, width: Int, height: Int) {
+    fun applyToPreview(
+        params: FilterParams,
+        intensity: Float,
+        width: Int,
+        height: Int,
+        beauty: BeautyState,
+        geometry: FaceGeometry?,
+    ) {
         try {
-            // Fresh shader per update so new uniforms (slider strength, beauty settings)
-            // are always picked up by the RenderEffect.
+            // Fresh shader per update so new uniforms (slider strength, beauty settings,
+            // face geometry) are always picked up by the RenderEffect.
             val current = RuntimeShader(FilterShader.AGSL)
-            FilterShader.bind(current, params, intensity, width.toFloat(), height.toFloat())
+            FilterShader.bind(current, params, intensity, width.toFloat(), height.toFloat(), beauty, geometry)
             view.setRenderEffect(
                 RenderEffect.createRuntimeShaderEffect(current, FilterShader.SOURCE_UNIFORM)
             )
@@ -1016,15 +1259,6 @@ private class SettingsPrefs(context: Context) {
     private val p = context.applicationContext
         .getSharedPreferences("mochicam_settings", Context.MODE_PRIVATE)
 
-    var beautySoft: Float
-        get() = p.getFloat("beauty_soft", 0f)
-        set(value) = p.edit().putFloat("beauty_soft", value).apply()
-    var beautyGlow: Float
-        get() = p.getFloat("beauty_glow", 0f)
-        set(value) = p.edit().putFloat("beauty_glow", value).apply()
-    var beautyWarm: Float
-        get() = p.getFloat("beauty_warm", 0f)
-        set(value) = p.edit().putFloat("beauty_warm", value).apply()
     var grid: Boolean
         get() = p.getBoolean("grid", false)
         set(value) = p.edit().putBoolean("grid", value).apply()
@@ -1037,17 +1271,41 @@ private class SettingsPrefs(context: Context) {
     var aspect: String
         get() = p.getString("aspect", PhotoAspect.ORIGINAL.name) ?: PhotoAspect.ORIGINAL.name
         set(value) = p.edit().putString("aspect", value).apply()
+
+    fun loadBeauty(): BeautyState = BeautyState(
+        soft = p.getFloat("b_soft", 0f),
+        glow = p.getFloat("b_glow", 0f),
+        warm = p.getFloat("b_warm", 0f),
+        faceShrink = p.getFloat("b_face_shrink", 0f),
+        eyeBig = p.getFloat("b_eye_big", 0f),
+        lipStrength = p.getFloat("b_lip_strength", 0f),
+        lipColor = p.getInt("b_lip_color", 0xFFE86A92.toInt()),
+        blush = p.getFloat("b_blush", 0f),
+        eyeMakeup = p.getFloat("b_eye_makeup", 0f),
+    )
+
+    fun saveBeauty(b: BeautyState) {
+        p.edit()
+            .putFloat("b_soft", b.soft)
+            .putFloat("b_glow", b.glow)
+            .putFloat("b_warm", b.warm)
+            .putFloat("b_face_shrink", b.faceShrink)
+            .putFloat("b_eye_big", b.eyeBig)
+            .putFloat("b_lip_strength", b.lipStrength)
+            .putInt("b_lip_color", b.lipColor)
+            .putFloat("b_blush", b.blush)
+            .putFloat("b_eye_makeup", b.eyeMakeup)
+            .apply()
+    }
 }
 
 private fun adjustParams(
     base: FilterParams,
-    soft: Float,
-    glow: Float,
-    warm: Float,
+    beauty: BeautyState,
 ): FilterParams = base.copy(
-    soft = (base.soft + soft).coerceIn(0f, 1f),
-    glow = (base.glow + glow).coerceIn(0f, 1f),
-    temperature = (base.temperature + warm * 0.25f).coerceIn(-1f, 1f),
+    soft = (base.soft + beauty.soft).coerceIn(0f, 1f),
+    glow = (base.glow + beauty.glow).coerceIn(0f, 1f),
+    temperature = (base.temperature + beauty.warm * 0.25f).coerceIn(-1f, 1f),
 )
 
 private suspend fun awaitCameraProvider(context: Context): ProcessCameraProvider =
@@ -1071,6 +1329,8 @@ private fun processAndSave(
     rotationDegrees: Int,
     params: FilterParams,
     intensity: Float,
+    beauty: BeautyState,
+    geometry: FaceGeometry?,
     frontCamera: Boolean,
     mirrorSelfie: Boolean,
     watermark: Boolean,
@@ -1086,6 +1346,7 @@ private fun processAndSave(
         bitmap = rotated
     }
 
+    var geometryNow = geometry
     if (frontCamera && mirrorSelfie) {
         val matrix = Matrix().apply {
             postScale(-1f, 1f, bitmap.width / 2f, bitmap.height / 2f)
@@ -1093,12 +1354,21 @@ private fun processAndSave(
         val mirrored = Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true)
         if (mirrored !== bitmap) bitmap.recycle()
         bitmap = mirrored
+        geometryNow = geometryNow?.mirrored()
     }
 
     val ratio = aspect.ratio
     if (ratio != null) {
+        val w0 = bitmap.width
+        val h0 = bitmap.height
         val cropped = cropToAspect(bitmap, ratio)
         if (cropped !== bitmap) {
+            geometryNow = geometryNow?.remap(
+                ox = (w0 - cropped.width) / 2f / w0,
+                oy = (h0 - cropped.height) / 2f / h0,
+                sx = cropped.width.toFloat() / w0,
+                sy = cropped.height.toFloat() / h0,
+            )
             bitmap.recycle()
             bitmap = cropped
         }
@@ -1118,7 +1388,7 @@ private fun processAndSave(
         bitmap = scaled
     }
 
-    val filtered = FilterShader.renderFilteredBitmap(bitmap, params, intensity)
+    val filtered = FilterShader.renderFilteredBitmap(bitmap, params, intensity, beauty, geometryNow)
     var output = filtered
     if (watermark) {
         val marked = addWatermark(filtered)
