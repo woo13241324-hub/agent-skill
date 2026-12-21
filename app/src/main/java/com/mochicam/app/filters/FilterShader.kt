@@ -139,9 +139,9 @@ object FilterShader {
         shader.setFloatUniform("uSplit", p.split * g)
     }
 
-    fun newShader(preset: FilterPreset, intensity: Float, width: Float, height: Float): RuntimeShader {
+    fun newShader(params: FilterParams, intensity: Float, width: Float, height: Float): RuntimeShader {
         val shader = RuntimeShader(AGSL)
-        bind(shader, preset.params, intensity, width, height)
+        bind(shader, params, intensity, width, height)
         return shader
     }
 
@@ -150,10 +150,10 @@ object FilterShader {
      * Uses an offscreen RenderNode + HardwareRenderer (no software shader support needed).
      * Call from a background thread.
      */
-    fun renderFilteredBitmap(source: Bitmap, preset: FilterPreset, intensity: Float): Bitmap {
+    fun renderFilteredBitmap(source: Bitmap, params: FilterParams, intensity: Float): Bitmap {
         val width = source.width
         val height = source.height
-        val shader = newShader(preset, intensity, width.toFloat(), height.toFloat())
+        val shader = newShader(params, intensity, width.toFloat(), height.toFloat())
         val effect = RenderEffect.createRuntimeShaderEffect(shader, SOURCE_UNIFORM)
 
         val node = RenderNode("mochicam-filter")

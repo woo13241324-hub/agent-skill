@@ -6,8 +6,10 @@ import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Matrix
+import android.graphics.Paint
 import android.graphics.RenderEffect
 import android.graphics.RuntimeShader
+import android.graphics.Typeface
 import android.util.Log
 import android.view.Surface
 import android.widget.Toast
@@ -21,10 +23,13 @@ import androidx.camera.core.ImageProxy
 import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -32,6 +37,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -41,13 +47,17 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -62,6 +72,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
@@ -81,6 +92,8 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.mochicam.app.R
+import com.mochicam.app.filters.FilterCategory
+import com.mochicam.app.filters.FilterParams
 import com.mochicam.app.filters.FilterPreset
 import com.mochicam.app.filters.FilterShader
 import com.mochicam.app.filters.Filters
@@ -89,16 +102,56 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import kotlin.math.abs
+import kotlin.math.roundToInt
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
 private const val TAG = "MochiCam"
+
+private data class CategoryTab(
+    val label: String,
+    val category: FilterCategory? = null,
+    val hotOnly: Boolean = false,
+)
+
+private val CATEGORY_TABS = listOf(
+    CategoryTab("전체"),
+    CategoryTab("인기", hotOnly = true),
+    CategoryTab("자연", category = FilterCategory.NATURAL),
+    CategoryTab("필름", category = FilterCategory.FILM),
+    CategoryTab("무드", category = FilterCategory.MOOD),
+    CategoryTab("시네마", category = FilterCategory.CINEMA),
+    CategoryTab("뷰티", category = FilterCategory.BEAUTY),
+)
+
+private fun presetsForTab(tabIndex: Int): List<FilterPreset> {
+    val tab = CATEGORY_TABS.getOrElse(tabIndex) { CATEGORY_TABS[0] }
+    return when {
+        tab.hotOnly -> Filters.presets.filter { it.hot }
+        tab.category != null -> Filters.presets.filter { it.category == tab.category }
+        else -> Filters.presets
+    }
+}
+
+enum class PhotoAspect(val label: String, val ratio: Float?) {
+    ORIGINAL("원본", null),
+    SQUARE("1:1", 1f),
+    PORTRAIT("3:4", 3f / 4f),
+    STORY("9:16", 9f / 16f);
+
+    companion object {
+        fun fromName(name: String): PhotoAspect =
+            entries.firstOrNull { it.name == name } ?: ORIGINAL
+    }
+}
 
 @Composable
 fun MochiCamScreen() {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
+    val prefs = remember { SettingsPrefs(context) }
 
     var hasPermission by remember {
         mutableStateOf(
@@ -125,15 +178,33 @@ fun MochiCamScreen() {
         PreviewFilterController(previewView) { message -> filterError = message }
     }
 
+    val mochiSample: ImageBitmap = ImageBitmap.imageResource(R.drawable.mochi_sample)
+
     var selectedIndex by rememberSaveable { mutableIntStateOf(0) }
+    var selectedCategory by rememberSaveable { mutableIntStateOf(0) }
     var intensity by rememberSaveable { mutableFloatStateOf(1f) }
     var previewSize by remember { mutableStateOf(IntSize.Zero) }
     val selectedPreset = Filters.presets[selectedIndex]
 
-    LaunchedEffect(selectedIndex, intensity, previewSize) {
+    // Ulike / SODA style beauty adjustments (persisted in SharedPreferences).
+    var beautySoft by rememberSaveable { mutableFloatStateOf(prefs.beautySoft) }
+    var beautyGlow by rememberSaveable { mutableFloatStateOf(prefs.beautyGlow) }
+    var beautyWarm by rememberSaveable { mutableFloatStateOf(prefs.beautyWarm) }
+    var gridOn by rememberSaveable { mutableStateOf(prefs.grid) }
+    var mirrorSelfie by rememberSaveable { mutableStateOf(prefs.mirrorSelfie) }
+    var watermarkOn by rememberSaveable { mutableStateOf(prefs.watermark) }
+    var aspectName by rememberSaveable { mutableStateOf(prefs.aspect) }
+    var showSettings by rememberSaveable { mutableStateOf(false) }
+
+    val adjustedParams = remember(selectedPreset, beautySoft, beautyGlow, beautyWarm) {
+        adjustParams(selectedPreset.params, beautySoft, beautyGlow, beautyWarm)
+    }
+    val visiblePresets = remember(selectedCategory) { presetsForTab(selectedCategory) }
+
+    LaunchedEffect(adjustedParams, intensity, previewSize) {
         if (previewSize.width > 0 && previewSize.height > 0) {
             previewController.applyToPreview(
-                selectedPreset,
+                adjustedParams,
                 intensity,
                 previewSize.width,
                 previewSize.height,
@@ -173,17 +244,18 @@ fun MochiCamScreen() {
         }
     }
 
-    // Fixed mochi photo used to preview every filter in the chip list.
-    val mochiSample: ImageBitmap = ImageBitmap.imageResource(R.drawable.mochi_sample)
-
     val takePhoto: () -> Unit = {
         val capture = imageCapture
         if (capture != null && !capturing) {
             capturing = true
             try {
                 capture.targetRotation = previewView.display?.rotation ?: Surface.ROTATION_0
-                val preset = selectedPreset
+                val paramsForShot = adjustedParams
                 val strength = intensity
+                val front = lensFacing == CameraSelector.LENS_FACING_FRONT
+                val mirror = mirrorSelfie
+                val mark = watermarkOn
+                val aspect = PhotoAspect.fromName(aspectName)
                 capture.takePicture(
                     ContextCompat.getMainExecutor(context),
                     object : ImageCapture.OnImageCapturedCallback() {
@@ -206,7 +278,17 @@ fun MochiCamScreen() {
                             scope.launch {
                                 try {
                                     withContext(Dispatchers.Default) {
-                                        processAndSave(context, bytes, rotation, preset, strength)
+                                        processAndSave(
+                                            context = context,
+                                            jpegBytes = bytes,
+                                            rotationDegrees = rotation,
+                                            params = paramsForShot,
+                                            intensity = strength,
+                                            frontCamera = front,
+                                            mirrorSelfie = mirror,
+                                            watermark = mark,
+                                            aspect = aspect,
+                                        )
                                     }
                                     Toast.makeText(context, "모찌캠에 저장했어요", Toast.LENGTH_SHORT).show()
                                 } catch (t: Throwable) {
@@ -258,12 +340,34 @@ fun MochiCamScreen() {
         }
     }
 
+    val selectCategory: (Int) -> Unit = { tabIndex ->
+        selectedCategory = tabIndex
+        val list = presetsForTab(tabIndex)
+        val current = Filters.presets[selectedIndex]
+        if (list.none { it.id == current.id }) {
+            selectedIndex = Filters.presets.indexOf(list.first())
+            intensity = 1f
+        }
+    }
+
     Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
         if (hasPermission) {
             AndroidView(
                 factory = { previewView },
                 modifier = Modifier.fillMaxSize().onSizeChanged { previewSize = it },
             )
+            if (gridOn) {
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val lineColor = Color.White.copy(alpha = 0.32f)
+                    val stroke = 1.dp.toPx()
+                    for (i in 1..2) {
+                        val x = size.width * i / 3f
+                        val y = size.height * i / 3f
+                        drawLine(lineColor, Offset(x, 0f), Offset(x, size.height), strokeWidth = stroke)
+                        drawLine(lineColor, Offset(0f, y), Offset(size.width, y), strokeWidth = stroke)
+                    }
+                }
+            }
         } else {
             PermissionScreen(onRequest = {
                 permissionLauncher.launch(Manifest.permission.CAMERA)
@@ -279,7 +383,7 @@ fun MochiCamScreen() {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                        .padding(horizontal = 14.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
@@ -301,7 +405,7 @@ fun MochiCamScreen() {
                         active = torchOn,
                         onClick = toggleTorch,
                     )
-                    Spacer(modifier = Modifier.width(8.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
                     PillButton(
                         text = "전환",
                         onClick = {
@@ -313,6 +417,8 @@ fun MochiCamScreen() {
                             torchOn = false
                         },
                     )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    PillButton(text = "설정", onClick = { showSettings = true })
                 }
 
                 Spacer(modifier = Modifier.weight(1f))
@@ -329,7 +435,7 @@ fun MochiCamScreen() {
                                 )
                             )
                         )
-                        .padding(top = 24.dp, bottom = 12.dp),
+                        .padding(top = 22.dp, bottom = 12.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     filterError?.let { message ->
@@ -383,24 +489,56 @@ fun MochiCamScreen() {
                             text = "필터를 골라 나만의 무드를 입혀보세요",
                             color = Color.White.copy(alpha = 0.55f),
                             fontSize = 12.sp,
-                            modifier = Modifier.padding(bottom = 6.dp),
+                            modifier = Modifier.padding(bottom = 4.dp),
                         )
                     }
 
-                    Spacer(modifier = Modifier.height(4.dp))
+                    Spacer(modifier = Modifier.height(2.dp))
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
+                            .padding(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        CATEGORY_TABS.forEachIndexed { index, tab ->
+                            val selected = index == selectedCategory
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(50))
+                                    .background(
+                                        if (selected) MochiPink.copy(alpha = 0.22f)
+                                        else Color.Transparent
+                                    )
+                                    .clickable { selectCategory(index) }
+                                    .padding(horizontal = 10.dp, vertical = 5.dp),
+                            ) {
+                                Text(
+                                    text = tab.label,
+                                    color = if (selected) MochiPink else Color.White.copy(alpha = 0.7f),
+                                    fontSize = 12.sp,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                                )
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(6.dp))
 
                     LazyRow(
                         state = rememberLazyListState(),
                         contentPadding = PaddingValues(horizontal = 12.dp),
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        itemsIndexed(Filters.presets) { index, preset ->
+                        items(visiblePresets, key = { it.id }) { preset ->
+                            val globalIndex = Filters.presets.indexOf(preset)
                             FilterChip(
                                 preset = preset,
                                 sample = mochiSample,
-                                selected = index == selectedIndex,
+                                selected = globalIndex == selectedIndex,
                                 onClick = {
-                                    selectedIndex = index
+                                    selectedIndex = globalIndex
                                     intensity = 1f
                                 },
                             )
@@ -443,6 +581,224 @@ fun MochiCamScreen() {
                 }
             }
         }
+
+        if (showSettings) {
+            SettingsSheet(
+                beautySoft = beautySoft,
+                beautyGlow = beautyGlow,
+                beautyWarm = beautyWarm,
+                gridOn = gridOn,
+                mirrorSelfie = mirrorSelfie,
+                watermarkOn = watermarkOn,
+                aspect = PhotoAspect.fromName(aspectName),
+                onSoft = { beautySoft = it; prefs.beautySoft = it },
+                onGlow = { beautyGlow = it; prefs.beautyGlow = it },
+                onWarm = { beautyWarm = it; prefs.beautyWarm = it },
+                onGrid = { gridOn = it; prefs.grid = it },
+                onMirror = { mirrorSelfie = it; prefs.mirrorSelfie = it },
+                onWatermark = { watermarkOn = it; prefs.watermark = it },
+                onAspect = { aspectName = it.name; prefs.aspect = it.name },
+                onResetBeauty = {
+                    beautySoft = 0f; prefs.beautySoft = 0f
+                    beautyGlow = 0f; prefs.beautyGlow = 0f
+                    beautyWarm = 0f; prefs.beautyWarm = 0f
+                },
+                onClose = { showSettings = false },
+            )
+        }
+    }
+}
+
+@Composable
+private fun SettingsSheet(
+    beautySoft: Float,
+    beautyGlow: Float,
+    beautyWarm: Float,
+    gridOn: Boolean,
+    mirrorSelfie: Boolean,
+    watermarkOn: Boolean,
+    aspect: PhotoAspect,
+    onSoft: (Float) -> Unit,
+    onGlow: (Float) -> Unit,
+    onWarm: (Float) -> Unit,
+    onGrid: (Boolean) -> Unit,
+    onMirror: (Boolean) -> Unit,
+    onWatermark: (Boolean) -> Unit,
+    onAspect: (PhotoAspect) -> Unit,
+    onResetBeauty: () -> Unit,
+    onClose: () -> Unit,
+) {
+    Box(modifier = Modifier.fillMaxSize()) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = 0.55f))
+                .clickable(onClick = onClose)
+        )
+        val panelInteraction = remember { MutableInteractionSource() }
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .fillMaxHeight(0.86f)
+                .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
+                .background(Color(0xFF1B1216))
+                .clickable(interactionSource = panelInteraction, indication = null) {}
+                .windowInsetsPadding(WindowInsets.safeDrawing)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp, vertical = 14.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = "설정",
+                    color = Color.White,
+                    fontSize = 19.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f),
+                )
+                PillButton(text = "닫기", onClick = onClose)
+            }
+
+            Spacer(modifier = Modifier.height(14.dp))
+            Text(
+                text = "뷰티 보정",
+                color = MochiPink,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold,
+            )
+            Text(
+                text = "선택한 필터 위에 피부 보정이 자연스럽게 더해져요.",
+                color = Color.White.copy(alpha = 0.55f),
+                fontSize = 11.sp,
+                modifier = Modifier.padding(top = 2.dp, bottom = 4.dp),
+            )
+            BeautySliderRow("피부 보정", beautySoft, onSoft)
+            BeautySliderRow("피부 광채", beautyGlow, onGlow)
+            BeautySliderRow("생기 (웜톤)", beautyWarm, onWarm)
+            Text(
+                text = "뷰티 초기화",
+                color = Color.White.copy(alpha = 0.65f),
+                fontSize = 12.sp,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable(onClick = onResetBeauty)
+                    .padding(vertical = 6.dp, horizontal = 4.dp),
+            )
+
+            Spacer(modifier = Modifier.height(10.dp))
+            Text(
+                text = "촬영 · 저장",
+                color = MochiPink,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold,
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                text = "사진 비율",
+                color = Color.White.copy(alpha = 0.85f),
+                fontSize = 12.sp,
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                PhotoAspect.entries.forEach { item ->
+                    val selected = item == aspect
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(if (selected) MochiPink else Color.White.copy(alpha = 0.10f))
+                            .clickable { onAspect(item) }
+                            .padding(horizontal = 14.dp, vertical = 7.dp),
+                    ) {
+                        Text(
+                            text = item.label,
+                            color = Color.White,
+                            fontSize = 12.sp,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+            ToggleRow("격자 (3×3)", gridOn, onGrid)
+            ToggleRow("셀피 좌우 반전 저장", mirrorSelfie, onMirror)
+            ToggleRow("워터마크 (MochiCam)", watermarkOn, onWatermark)
+
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                text = "설정은 앱을 다시 열어도 유지돼요.",
+                color = Color.White.copy(alpha = 0.4f),
+                fontSize = 11.sp,
+            )
+        }
+    }
+}
+
+@Composable
+private fun BeautySliderRow(
+    label: String,
+    value: Float,
+    onChange: (Float) -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = label,
+            color = Color.White,
+            fontSize = 13.sp,
+            modifier = Modifier.width(92.dp),
+        )
+        Slider(
+            value = value,
+            onValueChange = { onChange(it.coerceIn(0f, 1f)) },
+            valueRange = 0f..1f,
+            modifier = Modifier.weight(1f),
+            colors = SliderDefaults.colors(
+                thumbColor = MochiPink,
+                activeTrackColor = MochiPink,
+                inactiveTrackColor = Color.White.copy(alpha = 0.25f),
+            ),
+        )
+        Text(
+            text = "${(value * 100).toInt()}",
+            color = Color.White.copy(alpha = 0.8f),
+            fontSize = 12.sp,
+            textAlign = TextAlign.End,
+            modifier = Modifier.width(36.dp),
+        )
+    }
+}
+
+@Composable
+private fun ToggleRow(
+    label: String,
+    checked: Boolean,
+    onChange: (Boolean) -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = label,
+            color = Color.White,
+            fontSize = 13.sp,
+            modifier = Modifier.weight(1f),
+        )
+        Switch(
+            checked = checked,
+            onCheckedChange = onChange,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = Color.White,
+                checkedTrackColor = MochiPink,
+                uncheckedThumbColor = Color.White.copy(alpha = 0.7f),
+                uncheckedTrackColor = Color.White.copy(alpha = 0.18f),
+            ),
+        )
     }
 }
 
@@ -479,17 +835,17 @@ private fun PillButton(
             .background(bg)
             .border(1.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(50))
             .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 8.dp),
+            .padding(horizontal = 12.dp, vertical = 8.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text(text = text, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+        Text(text = text, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Medium)
     }
 }
 
 @Composable
 private fun FilterChip(
     preset: FilterPreset,
-    sample: ImageBitmap?,
+    sample: ImageBitmap,
     selected: Boolean,
     onClick: () -> Unit,
 ) {
@@ -510,37 +866,22 @@ private fun FilterChip(
                 .border(if (selected) 2.dp else 1.dp, borderColor, RoundedCornerShape(14.dp)),
             contentAlignment = Alignment.Center,
         ) {
-            if (sample != null) {
-                val shader = remember(preset.id) { RuntimeShader(FilterShader.AGSL) }
-                Image(
-                    bitmap = sample,
-                    contentDescription = preset.name,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .graphicsLayer {
-                            val w = size.width.coerceAtLeast(1f)
-                            val h = size.height.coerceAtLeast(1f)
-                            FilterShader.bind(shader, preset.params, 1f, w, h)
-                            renderEffect = RenderEffect
-                                .createRuntimeShaderEffect(shader, FilterShader.SOURCE_UNIFORM)
-                                .asComposeRenderEffect()
-                        },
-                )
-            } else {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(
-                            Brush.linearGradient(
-                                listOf(
-                                    MochiPink.copy(alpha = 0.85f),
-                                    Color(0xFF9C6BFF),
-                                )
-                            )
-                        )
-                )
-            }
+            val shader = remember(preset.id) { RuntimeShader(FilterShader.AGSL) }
+            Image(
+                bitmap = sample,
+                contentDescription = preset.name,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        val w = size.width.coerceAtLeast(1f)
+                        val h = size.height.coerceAtLeast(1f)
+                        FilterShader.bind(shader, preset.params, 1f, w, h)
+                        renderEffect = RenderEffect
+                            .createRuntimeShaderEffect(shader, FilterShader.SOURCE_UNIFORM)
+                            .asComposeRenderEffect()
+                    },
+            )
         }
         Spacer(modifier = Modifier.height(5.dp))
         Text(
@@ -586,12 +927,12 @@ private class PreviewFilterController(
     private val view: PreviewView,
     private val onError: (String?) -> Unit,
 ) {
-    fun applyToPreview(preset: FilterPreset, intensity: Float, width: Int, height: Int) {
+    fun applyToPreview(params: FilterParams, intensity: Float, width: Int, height: Int) {
         try {
-            // A fresh RuntimeShader per update guarantees the new uniforms (strength etc.)
-            // are picked up by the RenderEffect on every slider move.
+            // Fresh shader per update so new uniforms (slider strength, beauty settings)
+            // are always picked up by the RenderEffect.
             val current = RuntimeShader(FilterShader.AGSL)
-            FilterShader.bind(current, preset.params, intensity, width.toFloat(), height.toFloat())
+            FilterShader.bind(current, params, intensity, width.toFloat(), height.toFloat())
             view.setRenderEffect(
                 RenderEffect.createRuntimeShaderEffect(current, FilterShader.SOURCE_UNIFORM)
             )
@@ -602,6 +943,44 @@ private class PreviewFilterController(
         }
     }
 }
+
+private class SettingsPrefs(context: Context) {
+    private val p = context.applicationContext
+        .getSharedPreferences("mochicam_settings", Context.MODE_PRIVATE)
+
+    var beautySoft: Float
+        get() = p.getFloat("beauty_soft", 0f)
+        set(value) = p.edit().putFloat("beauty_soft", value).apply()
+    var beautyGlow: Float
+        get() = p.getFloat("beauty_glow", 0f)
+        set(value) = p.edit().putFloat("beauty_glow", value).apply()
+    var beautyWarm: Float
+        get() = p.getFloat("beauty_warm", 0f)
+        set(value) = p.edit().putFloat("beauty_warm", value).apply()
+    var grid: Boolean
+        get() = p.getBoolean("grid", false)
+        set(value) = p.edit().putBoolean("grid", value).apply()
+    var mirrorSelfie: Boolean
+        get() = p.getBoolean("mirror_selfie", true)
+        set(value) = p.edit().putBoolean("mirror_selfie", value).apply()
+    var watermark: Boolean
+        get() = p.getBoolean("watermark", false)
+        set(value) = p.edit().putBoolean("watermark", value).apply()
+    var aspect: String
+        get() = p.getString("aspect", PhotoAspect.ORIGINAL.name) ?: PhotoAspect.ORIGINAL.name
+        set(value) = p.edit().putString("aspect", value).apply()
+}
+
+private fun adjustParams(
+    base: FilterParams,
+    soft: Float,
+    glow: Float,
+    warm: Float,
+): FilterParams = base.copy(
+    soft = (base.soft + soft).coerceIn(0f, 1f),
+    glow = (base.glow + glow).coerceIn(0f, 1f),
+    temperature = (base.temperature + warm * 0.25f).coerceIn(-1f, 1f),
+)
 
 private suspend fun awaitCameraProvider(context: Context): ProcessCameraProvider =
     suspendCancellableCoroutine { cont ->
@@ -622,8 +1001,12 @@ private fun processAndSave(
     context: Context,
     jpegBytes: ByteArray,
     rotationDegrees: Int,
-    preset: FilterPreset,
+    params: FilterParams,
     intensity: Float,
+    frontCamera: Boolean,
+    mirrorSelfie: Boolean,
+    watermark: Boolean,
+    aspect: PhotoAspect,
 ): Boolean {
     var bitmap = BitmapFactory.decodeByteArray(jpegBytes, 0, jpegBytes.size)
         ?: throw IllegalStateException("사진을 디코딩하지 못했어요")
@@ -633,6 +1016,24 @@ private fun processAndSave(
         val rotated = Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true)
         if (rotated !== bitmap) bitmap.recycle()
         bitmap = rotated
+    }
+
+    if (frontCamera && mirrorSelfie) {
+        val matrix = Matrix().apply {
+            postScale(-1f, 1f, bitmap.width / 2f, bitmap.height / 2f)
+        }
+        val mirrored = Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true)
+        if (mirrored !== bitmap) bitmap.recycle()
+        bitmap = mirrored
+    }
+
+    val ratio = aspect.ratio
+    if (ratio != null) {
+        val cropped = cropToAspect(bitmap, ratio)
+        if (cropped !== bitmap) {
+            bitmap.recycle()
+            bitmap = cropped
+        }
     }
 
     val maxDim = 2560
@@ -649,9 +1050,48 @@ private fun processAndSave(
         bitmap = scaled
     }
 
-    val filtered = FilterShader.renderFilteredBitmap(bitmap, preset, intensity)
-    val saved = PhotoSaver.saveToGallery(context, filtered)
-    if (filtered !== bitmap) filtered.recycle()
+    val filtered = FilterShader.renderFilteredBitmap(bitmap, params, intensity)
+    var output = filtered
+    if (watermark) {
+        val marked = addWatermark(filtered)
+        if (marked !== filtered) {
+            filtered.recycle()
+            output = marked
+        }
+    }
+    val saved = PhotoSaver.saveToGallery(context, output)
+    if (output !== bitmap) output.recycle()
     bitmap.recycle()
     return saved
+}
+
+private fun cropToAspect(source: Bitmap, ratio: Float): Bitmap {
+    val w = source.width
+    val h = source.height
+    val current = w.toFloat() / h.toFloat()
+    if (abs(current - ratio) < 0.01f) return source
+    return if (current > ratio) {
+        val newW = (h * ratio).roundToInt().coerceIn(1, w)
+        Bitmap.createBitmap(source, (w - newW) / 2, 0, newW, h)
+    } else {
+        val newH = (w / ratio).roundToInt().coerceIn(1, h)
+        Bitmap.createBitmap(source, 0, (h - newH) / 2, w, newH)
+    }
+}
+
+private fun addWatermark(source: Bitmap): Bitmap {
+    val mutable = source.copy(Bitmap.Config.ARGB_8888, true) ?: return source
+    val canvas = android.graphics.Canvas(mutable)
+    val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = android.graphics.Color.WHITE
+        alpha = 205
+        textSize = maxOf(mutable.width, mutable.height) * 0.032f
+        typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        setShadowLayer(textSize * 0.12f, 0f, 0f, android.graphics.Color.BLACK)
+    }
+    val text = "MochiCam"
+    val x = mutable.width - paint.measureText(text) - mutable.width * 0.04f
+    val y = mutable.height - mutable.height * 0.04f
+    canvas.drawText(text, x, y, paint)
+    return mutable
 }
